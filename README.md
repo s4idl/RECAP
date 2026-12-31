@@ -23,15 +23,18 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | `js/film.js` | la película: escenas, tiempos y qué se dibuja en cada cuadro |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
 | `js/picker.js` | la subida guiada: cuántas van, cuántas faltan y qué meses están vacíos |
+| `js/tempo.js` | marcar el ritmo de la canción tocando |
 | `js/editor.js` | el modal para acomodar, recortar y ordenar |
 | `js/export.js` | dibuja cuadro por cuadro y codifica el MP4 |
 | `js/app.js` | la interfaz |
 
-La duración es fija (15, 30 o 60 s). El orden de las escenas está en `SCRIPT` (`js/film.js`):
-ráfaga, cuadrícula, carrete, bandas, cascada, túnel y el mosaico final. Con pocas fotos se dan varias
-vueltas; con "efectos" apagado queda solo la ráfaga.
+La duración es fija (15, 30 o 60 s) y el año pasa **una sola vez, de enero a diciembre**. Cada mes es
+un capítulo: tarjeta, ráfaga y una escena de `SPECIALS` (`js/film.js`). Con pocas fotos se repiten
+dentro de su mes. Las que no tienen fecha van al final.
 
-Colores: `COLORS` en `js/app.js`. Calidad: `BITRATE` en `js/export.js`.
+Con "beat", los cortes caen en el tempo (bpm) de la canción que se pondrá después en Instagram.
+
+Colores: `YEAR` y `COLORS` en `js/app.js`. Calidad: `BITRATE` en `js/export.js`.
 
 ## créditos
 

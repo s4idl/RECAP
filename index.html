@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>recap26</title>
-<meta name="claude:search" content="Generador de videos recap del año: subes tus fotos y se arma un video vertical 9:16 para historia de Instagram, con ráfagas de fotos, cuadrículas, carrete, túnel, indicador de meses y mosaico final sobre un color plano. Se suben por mes, se acomoda y recorta cada foto, se elige color, duración y título, y se exporta en MP4. Minimalista, letra tipo Helvetica en minúsculas.">
+<meta name="claude:search" content="Generador de videos recap del año: subes tus fotos y se arma un video vertical 9:16 para historia de Instagram, con ráfagas de fotos, cuadrículas, carrete, túnel, un capítulo por mes de enero a diciembre, cada uno con su color plano, y mosaico final. Se suben por mes, se acomoda y recorta cada foto, se elige color, duración y título, y se exporta en MP4. Minimalista, letra tipo Helvetica en minúsculas.">
 <meta name="description" content="sube tus fotos, sale tu año. video 9:16 listo para tu historia.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7e170e">
@@ -34,6 +34,11 @@
     </div>
 
     <div class="panel" id="panel-color" role="tabpanel" aria-labelledby="tab-color" hidden>
+      <div class="row" id="color-mode">
+        <button type="button" data-bymonth="1">cada mes</button>
+        <button type="button" data-bymonth="">un color</button>
+      </div>
+      <div class="row" id="month-colors"></div>
       <div id="swatches" class="swatches"></div>
     </div>
 
@@ -48,6 +53,7 @@
         <button type="button" id="slower" aria-label="más lento">−</button>
         <output id="speed" aria-live="polite"></output>
         <button type="button" id="faster" aria-label="más rápido">+</button>
+        <button type="button" id="beat">beat</button>
       </div>
     </div>
 
@@ -103,6 +109,21 @@
     <button type="button" id="more">+ agregar</button>
     <button type="button" id="arrange">acomodar</button>
   </div>
+</dialog>
+
+<dialog id="tempo" aria-labelledby="tempo-title">
+  <header>
+    <h2 id="tempo-title">al ritmo de tu canción</h2>
+    <button type="button" id="tempo-done">listo</button>
+  </header>
+  <p>pon la canción en otra app y toca aquí al ritmo, como si aplaudieras</p>
+  <button type="button" id="tap"><output id="bpm">toca</output><span id="tap-note"></span></button>
+  <div class="row">
+    <button type="button" id="bpm-less" aria-label="un bpm menos">−</button>
+    <button type="button" id="bpm-off">sin beat</button>
+    <button type="button" id="bpm-more" aria-label="un bpm más">+</button>
+  </div>
+  <p>en instagram pon esa misma canción y haz que empiece en un golpe fuerte</p>
 </dialog>
 
 <dialog id="editor" aria-label="acomoda tus fotos">

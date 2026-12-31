@@ -1,10 +1,7 @@
 // Reading photos: decode, downscale and find out when they were taken.
 // Everything stays in the browser.
 
-import { newView } from './film.js';
-
-export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
-  'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+import { MONTHS, newView } from './film.js';
 
 // Decoding goes through <img> because it applies EXIF rotation in every browser.
 export async function decode(file, targetScale) {
@@ -103,4 +100,20 @@ export function setMonth(photo, month) {
   if (!photo.label) d.setFullYear(2026);
   photo.date = d.getTime();
   photo.label = MONTHS[month];
+}
+
+/** Keeps the list as the film shows it: January to December, undated last. */
+export function byMonth(photos) {
+  const rank = (p) => (p.label ? MONTHS.indexOf(p.label) : 12);
+  return photos.sort((a, b) => rank(a) - rank(b));
+}
+
+/** [{ label, n }] for a list already in month order. */
+export function monthGroups(photos) {
+  const groups = [];
+  for (const { label } of photos) {
+    if (groups.at(-1)?.label === label) groups.at(-1).n++;
+    else groups.push({ label, n: 1 });
+  }
+  return groups;
 }

@@ -2,7 +2,7 @@
 // many photos to pick, shows them falling into their month, and points out the
 // empty ones.
 
-import { MONTHS } from './photos.js';
+import { MONTHS } from './film.js';
 
 const $ = (id) => document.getElementById(id);
 const GOAL = { 15: 50, 30: 100, 60: 200 };

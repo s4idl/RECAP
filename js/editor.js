@@ -1,8 +1,8 @@
 // The sheet where photos are arranged: crop, zoom, order, remove.
 // Opens by itself after adding photos; "listo" is always one tap away.
 
-import { MONTHS, decode, setMonth } from './photos.js';
-import { H, SHAPES, W, region } from './film.js';
+import { byMonth, decode, setMonth } from './photos.js';
+import { H, MONTHS, SHAPES, W, region } from './film.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_ZOOM = 4;
@@ -56,8 +56,9 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onMove, onClo
     $('month').value = photo.label;
     $('shapes').hidden = !!forced();
     for (const b of $('shapes').children) b.setAttribute('aria-pressed', b.dataset.shape === photo.view.shape);
-    $('move-left').disabled = i === 0;
-    $('move-right').disabled = i === list.length - 1;
+    // Photos trade places within their month; the months themselves stay in order.
+    $('move-left').disabled = list[i - 1]?.label !== photo.label;
+    $('move-right').disabled = list[i + 1]?.label !== photo.label;
     strip.forEach((b, p) => b.setAttribute('aria-pressed', p === photo));
     draw();
   }
@@ -165,6 +166,10 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onMove, onClo
   $('month').onchange = (e) => {
     if (e.target.value) setMonth(photo, MONTHS.indexOf(e.target.value));
     else photo.label = '';
+    byMonth(photos());
+    renderStrip();
+    render();
+    strip.get(photo).scrollIntoView({ block: 'nearest', inline: 'center' });
   };
 
   function move(by) {

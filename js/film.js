@@ -6,9 +6,12 @@ export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
 
+export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+  'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
 const INTRO = 32; // title: small, full width, then only the year
 const OUTRO = 46; // title: small, then full width
-const BLINK = 7; // giant card with the month (or the title), between scenes
+const CARD = 7; // giant card that opens each month
 const STAT = 15; // each "your year in numbers" card
 const FINALE = { fill: 26, hold: 16, empty: 14 }; // mosaic of the whole year
 const GAP = 12; // between photos in grids
@@ -72,6 +75,14 @@ function shuffled(n, seed) {
   return list;
 }
 
+/** The nearest musical division (half, quarter...) not much longer than `step`. */
+function onBeat(step, { beat }) {
+  if (!beat) return step;
+  let g = beat;
+  while (g > step * 1.15) g /= 2;
+  return g;
+}
+
 function cell(i, cols, rows) {
   const w = (W - GAP * (cols + 1)) / cols;
   const h = (H - GAP * (rows + 1)) / rows;
@@ -101,15 +112,21 @@ const SCENES = {
       const w = s.ids.map((_, i) => BEAT[(i + s.v * 3) % BEAT.length]);
       const sum = w.reduce((a, b) => a + b, 0);
       let at = 0;
-      s.cuts = w.map((x) => { const c = Math.round((at / sum) * s.len); at += x; return c; });
+      const cuts = w.map((x) => { const c = (at / sum) * s.len; at += x; return c; });
+      // On the beat if they fit, on half of it if not.
+      const grids = s.beat ? [s.beat / 2, s.beat / 4] : [];
+      s.cuts = [...grids.map((g) => cuts.map((c) => Math.round(Math.round(c / g) * g))), cuts.map(Math.round)]
+        .find((list) => list.every((c, i) => !i || c > list[i - 1]) && list.at(-1) < s.len - 1) || cuts.map(Math.floor);
     },
     layers(t, s, photos, layout) {
       let i = s.cuts.length - 1;
       while (i > 0 && s.cuts[i] > t) i--;
       const id = s.ids[i];
-      const [w, h] = boxFor(layout, s.first + i, photos[id]);
+      // A photo cut to itself changes size, as if the camera punched in.
+      const again = s.ids[i - 1] === id;
+      const [w, h] = boxFor(again ? 'mezcla' : layout, again ? i : s.first + i, photos[id]);
       const z = land(t - s.cuts[i]);
-      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], label: photos[id].label, headline: s.v % 2 === 1 && h <= 1200 ? (H - h) / 2 : 0 };
+      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], headline: s.chapter % 2 === 1 && h <= 1200 ? (H - h) / 2 : 0 };
     },
   },
 
@@ -121,7 +138,7 @@ const SCENES = {
       const { cols } = s;
       const rows = n / cols;
       const order = shuffled(n, s.v + n);
-      const step = Math.max(1, s.unit * 0.45);
+      const step = onBeat(Math.max(1, Math.min(s.unit * 0.45, (s.len * 0.6) / n)), s);
       const full = step * n;
       const dive = Math.max(8, s.unit * 1.5);
       const trades = Math.max(0, Math.min(2, Math.floor((t - full) / Math.max(3, s.unit * 0.8))));
@@ -192,7 +209,7 @@ const SCENES = {
     size: (n) => n * 0.65 + 1.6,
     layers(t, s, photos) {
       const n = s.ids.length;
-      const step = Math.max(1, s.unit * 0.65);
+      const step = onBeat(Math.max(1, Math.min(s.unit * 0.65, (s.len * 0.75) / n)), s);
       const side = s.v % 2 ? -1 : 1;
       const layers = [];
       s.ids.forEach((id, i) => {
@@ -256,37 +273,43 @@ const SCENES = {
   },
 };
 
-// Running order. Every other scene is a burst, so the shutter stays the spine.
-const SCRIPT = [
-  ['rafaga', 7], ['cuadricula', 9, 3], ['blink'],
-  ['rafaga', 5], ['carrete', 7], ['blink'],
-  ['rafaga', 4], ['bandas', 3],
-  ['rafaga', 6], ['cascada', 6], ['blink'],
-  ['rafaga', 4], ['cuadricula', 12, 3], ['blink'],
-  ['rafaga', 5], ['tunel', 4], ['blink'],
-  ['rafaga', 5], ['cuadricula', 4, 2], ['blink'],
+// Each month is a chapter: its card, a burst, and one of these. Which one comes
+// first changes from month to month.
+const SPECIALS = [
+  ['cuadricula', 9, 3], ['carrete', 5], ['cascada', 5],
+  ['cuadricula', 4, 2], ['tunel', 4], ['bandas', 3],
 ];
 const MOSAICS = [[5, 8], [4, 6], [3, 4], [2, 3], [2, 2]];
 
-function write(count, slots, effects) {
-  if (!effects || count < 3) return [{ type: 'rafaga', n: slots, v: 0 }];
+// The year goes by once, in order. When there are few photos they repeat inside
+// their own month, never across months.
+function write(groups, loops, effects) {
   const scenes = [];
   const seen = {};
-  let left = slots;
-  for (let i = 0; left > 0; i++) {
-    const [type, n, cols] = SCRIPT[i % SCRIPT.length];
-    if (type === 'blink') {
-      if (left > 6 && scenes.at(-1)?.type !== 'blink') scenes.push({ type, v: seen.blink = (seen.blink ?? -1) + 1 });
-      continue;
+  let from = 0;
+  groups.forEach(({ label, n: distinct }, chapter) => {
+    const add = (type, n, cols) => {
+      const v = seen[type] = (seen[type] ?? -1) + 1;
+      const ids = Array.from({ length: n }, (_, i) => from + ((at + i) % distinct));
+      scenes.push({ type, n, cols, v, ids, first: from + at, label, chapter });
+      at += n;
+    };
+    let at = 0;
+    if (label) scenes.push({ type: 'tarjeta', label, chapter });
+    const slots = distinct * loops;
+    for (let round = 0; at < slots; round++) {
+      const left = slots - at;
+      const order = SPECIALS.map((_, i) => SPECIALS[(chapter + round + i) % SPECIALS.length]);
+      // A 3x3 is fine with eight photos: a single one shows twice.
+      const special = effects && order.find(([, n]) => n <= left + (n === 9) && n <= distinct + (n === 9));
+      if (!special) { add('rafaga', left); break; }
+      const rest = Math.max(0, left - special[1]);
+      const burst = rest <= 5 ? rest : 4;
+      if (burst) add('rafaga', burst);
+      add(...special);
     }
-    if (type !== 'rafaga' && (n > count || n > left)) continue;
-    const v = seen[type] = (seen[type] ?? -1) + 1;
-    const last = scenes.at(-1);
-    const take = type === 'rafaga' && left - n < 3 ? left : n; // no crumbs at the end
-    left -= take;
-    if (type === 'rafaga' && last?.type === 'rafaga') last.n += take;
-    else scenes.push({ type, n: take, cols, v });
-  }
+    from += distinct;
+  });
   return scenes;
 }
 
@@ -297,21 +320,23 @@ const FINALE_LEN = FINALE.fill + FINALE.hold + FINALE.empty;
 const EXIT_LEN = 15;
 const MIN_UNIT = 2.5; // frames per photo; any faster and nothing is really seen
 
-function plan({ count, length, effects, stats = [] }, loops) {
-  const scenes = write(count, count * loops, effects);
-  const mosaic = effects && finaleFor(count);
+const countOf = (groups) => groups.reduce((sum, g) => sum + g.n, 0);
+
+function plan({ groups, length, effects, stats = [] }, loops) {
+  const scenes = write(groups, loops, effects);
+  const mosaic = effects && finaleFor(countOf(groups));
   let room = length * FPS - INTRO - OUTRO - (mosaic ? FINALE_LEN : EXIT_LEN) - stats.length * STAT;
   let size = 0;
   for (const s of scenes) {
-    if (s.type === 'blink') room -= BLINK;
+    if (s.type === 'tarjeta') room -= CARD;
     else size += SCENES[s.type].size(s.n);
   }
   return { scenes, mosaic, unit: room / size };
 }
 
-/** How many rounds the photos go, and the average time each one gets. */
+/** How many times each photo comes up, and the average time it gets. */
 export function pace(opts) {
-  if (opts.count < 2) return { loops: 1, max: 1, seconds: 4, at: () => 4 };
+  if (countOf(opts.groups) < 2) return { loops: 1, max: 1, seconds: 4, at: () => 4 };
   const at = (loops) => plan(opts, loops).unit / FPS;
   const guess = at(1);
   const max = Math.max(1, Math.floor((guess * FPS) / MIN_UNIT));
@@ -319,38 +344,60 @@ export function pace(opts) {
   return { loops, max, seconds: at(loops), at };
 }
 
+/**
+ * @param opts.groups [{ label, n }] photos per month, in the order they are given
+ * @param opts.bpm tempo of the song the video will be used with, 0 for none
+ */
 export function buildFilm(opts) {
-  const { count } = opts;
-  const { scenes, mosaic, unit } = count < 2
-    ? { scenes: [{ type: 'rafaga', n: 1, v: 0 }], unit: 4 * FPS }
+  const { groups, length, bpm = 0 } = opts;
+  const count = countOf(groups);
+  const single = count < 2;
+  const { scenes, mosaic, unit } = single
+    ? { scenes: write(groups, 1, false), unit: 4 * FPS }
     : plan(opts, pace(opts).loops);
-  const list = [];
-  let ideal = INTRO; // rounding against the running total keeps the length exact
-  let next = 0;
-  const add = (s, size) => {
-    s.start = Math.round(ideal);
-    ideal += size;
-    s.len = Math.round(ideal) - s.start;
-    list.push(s);
-  };
-  for (const s of scenes) {
-    if (s.type === 'blink') { add(s, BLINK); continue; }
-    s.first = next;
-    s.unit = unit;
-    s.ids = Array.from({ length: s.n }, (_, i) => (next + i) % count);
-    next += s.n;
-    add(s, SCENES[s.type].size(s.n) * unit);
-    SCENES[s.type].prepare?.(s);
+
+  const sizes = scenes.map((s) => (s.type === 'tarjeta' ? CARD : SCENES[s.type].size(s.n) * unit));
+  const list = [...scenes];
+  const add = (s, size) => { list.push(s); sizes.push(size); };
+  if (!mosaic) {
+    const last = scenes.at(-1);
+    add({ type: 'salida', v: 0, first: last.first + last.n - 1, ids: [last.ids.at(-1)], label: last.label }, EXIT_LEN);
   }
-  const last = next;
-  if (!mosaic) add({ type: 'salida', v: 0, first: last - 1, ids: [(last - 1) % count] }, EXIT_LEN);
-  for (const stat of count < 2 ? [] : opts.stats || []) add({ type: 'dato', ...stat }, STAT);
+  if (!single) for (const stat of opts.stats || []) add({ type: 'dato', ...stat }, STAT);
   if (mosaic) {
     const [cols, rows] = mosaic;
     const n = cols * rows;
     add({ type: 'mosaico', cols, v: 0, ids: Array.from({ length: n }, (_, i) => Math.floor((i * count) / n)) }, FINALE_LEN);
   }
-  return { scenes: list, total: Math.round(ideal) + OUTRO };
+
+  // Scenes start on the beat (or a clean fraction of it). The grid is counted
+  // from frame zero, so rounding never drifts away from the song.
+  let beat = bpm ? (60 / bpm) * FPS : 0;
+  while (beat > 10) beat /= 2;
+  const end = single ? 0 : length * FPS;
+  const starts = (grid) => {
+    let ideal = INTRO;
+    let step = 0;
+    return [...sizes, 0].map((size) => {
+      step = Math.max(step + 1, Math.round(ideal / grid));
+      ideal += size;
+      return Math.round(step * grid);
+    });
+  };
+  let at = beat ? starts(beat) : null;
+  if (!at || (end && at.at(-1) > end - OUTRO / 2)) {
+    beat = 0; // too much to fit on the grid: keep the length instead
+    let ideal = INTRO;
+    at = [...sizes, 0].map((size) => { const r = Math.round(ideal); ideal += size; return r; });
+  }
+  list.forEach((s, i) => {
+    s.start = at[i];
+    s.len = at[i + 1] - at[i];
+    s.unit = unit;
+    s.beat = beat;
+    SCENES[s.type]?.prepare?.(s);
+  });
+  return { scenes: list, outro: at.at(-1), total: end || at.at(-1) + OUTRO };
 }
 
 const CARDS = ['ancho', 'pila', 'vertical'];
@@ -360,18 +407,18 @@ const CARDS = ['ancho', 'pila', 'vertical'];
  * the same frame when something moves fast (motion blur, like a real shutter).
  */
 export function frameAt(film, frame, layout, photos, slices = 14) {
-  const at = film.scenes.findIndex((x) => frame >= x.start && frame < x.start + x.len);
-  const s = film.scenes[at];
+  const s = film.scenes.find((x) => frame >= x.start && frame < x.start + x.len);
   if (!s) {
     // Opening and closing titles go from small to huge in hard cuts.
-    const t = frame < INTRO ? frame : frame - (film.total - OUTRO);
-    const size = frame < INTRO ? (t < 13 ? '' : t < 23 ? 'ancho' : 'final') : t < 18 ? '' : 'ancho';
+    const opening = frame < film.outro;
+    const t = opening ? frame : frame - film.outro;
+    const size = opening ? (t < 13 ? '' : t < 23 ? 'ancho' : 'final') : t < 18 ? '' : 'ancho';
     return { steps: [], title: true, size };
   }
   if (s.type === 'dato') return { steps: [], big: s.big, small: s.small, invert: s.invert };
-  if (s.type === 'blink') {
-    const next = film.scenes[at + 1]?.ids?.[0];
-    return { steps: [], title: true, card: photos[next]?.label, invert: s.v % 2 === 0, size: CARDS[s.v % CARDS.length], t: frame - s.start };
+  if (s.type === 'tarjeta') {
+    const m = MONTHS.indexOf(s.label);
+    return { steps: [], card: s.label, month: s.label, invert: s.chapter % 2 === 0, size: CARDS[m % CARDS.length], t: frame - s.start };
   }
   const { layers } = SCENES[s.type];
   const t = frame - s.start;
@@ -380,10 +427,7 @@ export function frameAt(film, frame, layout, photos, slices = 14) {
   if (now.blur) {
     for (let i = 1; i < slices; i++) steps.push(layers(t + (i / slices) * 0.6, s, photos, layout).layers);
   }
-  // In scenes with many photos the month follows along with them.
-  const label = s.type === 'mosaico' ? ''
-    : now.label ?? photos[s.ids[Math.min(s.ids.length - 1, Math.floor((t / s.len) * s.ids.length))]].label;
-  return { steps, title: now.title, label, headline: now.headline };
+  return { steps, title: now.title, label: s.label, month: s.label, headline: now.headline };
 }
 
 // ---------- colour ----------
@@ -396,6 +440,10 @@ export function inkFor(hex) {
   const l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
   return l > 0.36 ? '#111111' : '#ffffff';
 }
+
+/** Background for a month: its own colour, or the general one. */
+export const colorFor = (style, month) =>
+  (style.byMonth && style.monthColors[MONTHS.indexOf(month)]) || style.color;
 
 // ---------- drawing ----------
 
@@ -506,15 +554,17 @@ let slice; // scratch canvas for motion blur
 
 /** @param imageOf (photo index) => something drawable */
 export function paintFrame(ctx, shown, style, photos, imageOf) {
-  const { color, title, months } = style;
+  const { title, months } = style;
+  const color = colorFor(style, shown.month);
   const ink = inkFor(color);
-  const back = shown.invert ? ink : color;
+  // With a colour per month the card already changes everything; no need to invert.
+  const back = shown.invert && !(style.byMonth && shown.month) ? ink : color;
   ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = back;
   ctx.fillRect(0, 0, W, H);
-  const front = shown.invert ? color : ink;
+  const front = back === color ? ink : color;
   if (shown.big) drawStat(ctx, shown.big, shown.small, front);
-  if (shown.title) {
+  if (shown.title || shown.card) {
     const text = (months && shown.card) || title;
     if (shown.size) POSTERS[shown.size](ctx, text, front, shown.t); else drawTitle(ctx, text, front);
   }

@@ -1,16 +1,23 @@
-import { FPS, W, buildFilm, frameAt, inkFor, loadFont, newView, pace, paintFrame, region } from './film.js';
-import { MONTHS, readPhoto, setMonth } from './photos.js';
+import { FPS, MONTHS, W, buildFilm, colorFor, frameAt, inkFor, loadFont, newView, pace, paintFrame, region } from './film.js';
+import { byMonth, monthGroups, readPhoto, setMonth } from './photos.js';
 import { setupEditor } from './editor.js';
 import { setupPicker } from './picker.js';
+import { setupTempo } from './tempo.js';
 import { exportFilm } from './export.js';
 
 const $ = (id) => document.getElementById(id);
-const COLORS = ['#7e170e', '#111111', '#1f35d6', '#0f4a34', '#e8542a', '#f3b7c6', '#efece4'];
-const KEY = 'recap26.v4';
+// January to December. Neighbours contrast on purpose: each month is a jolt.
+const YEAR = ['#1f35d6', '#f3b7c6', '#0f4a34', '#f6c62e', '#e8542a', '#7cc7f0',
+  '#d3202f', '#b9d93b', '#5a2a82', '#ff8a5c', '#123a5a', '#7e170e'];
+const COLORS = ['#7e170e', '#111111', '#efece4', ...YEAR.slice(0, 11)];
+const KEY = 'recap26.v5';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const style = {
-  color: COLORS[0],
+  color: COLORS[0], // titles and closing; everything, when byMonth is off
+  byMonth: true,
+  monthColors: YEAR,
+  bpm: 0,
   title: 'recap26',
   length: 30, // of the whole film, in seconds
   seconds: 0.2, // wanted per photo; the real value depends on how many there are
@@ -22,12 +29,15 @@ const style = {
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
   for (const k in style) if (typeof saved[k] === typeof style[k]) style[k] = saved[k];
-  if (!/^#[\da-f]{6}$/i.test(style.color)) style.color = COLORS[0];
+  const ok = (c) => /^#[\da-f]{6}$/i.test(c);
+  if (!ok(style.color)) style.color = COLORS[0];
+  if (style.monthColors.length !== 12 || !style.monthColors.every(ok)) style.monthColors = YEAR;
 } catch { /* private mode or old data */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(style)); } catch { /* ok */ } };
 
 let photos = [];
 let sorted = true; // until someone reorders by hand
+let month = 0; // the one whose colour is being chosen
 let film;
 let frame = 0;
 let playing = !calm;
@@ -46,20 +56,22 @@ ctx.scale(screen.width / W, screen.width / W);
 const BLANKS = [[3, 4], [4, 3], [1, 1], [9, 16], [4, 5], [3, 2], [2, 3], [16, 9]];
 let blanks = [];
 function makeBlanks() {
-  const ink = inkFor(style.color);
-  // Two per month, so the demo walks through the year like the real thing.
-  blanks = Array.from({ length: 24 }, (_, i) => {
+  // Six per month, so the demo walks through the year like the real thing.
+  blanks = Array.from({ length: 72 }, (_, i) => {
+    const label = MONTHS[Math.floor(i / 6)];
+    const color = colorFor(style, label);
+    const ink = inkFor(color);
     const [w, h] = BLANKS[i % BLANKS.length];
     const image = document.createElement('canvas');
     image.width = w * 20;
     image.height = h * 20;
     const c = image.getContext('2d');
-    c.fillStyle = style.color;
+    c.fillStyle = color;
     c.fillRect(0, 0, image.width, image.height);
     c.globalAlpha = [0.14, 0.9, 0.3, 0.2, 0.6, 0.1, 0.42, 0.24][(i * 3) % 8];
     c.fillStyle = ink;
     c.fillRect(0, 0, image.width, image.height);
-    return { image, w, h, label: MONTHS[i >> 1], view: newView() };
+    return { image, w, h, label, view: newView() };
   });
 }
 
@@ -81,12 +93,12 @@ function stats() {
 
 const options = () => ({
   stats: stats(),
-  count: photos.length, length: style.length, seconds: style.seconds, effects: style.effects,
+  groups: monthGroups(photos), bpm: style.bpm, length: style.length, seconds: style.seconds, effects: style.effects,
 });
 const currentPace = () => pace(options());
 
 function rebuild() {
-  film = buildFilm(photos.length ? options() : { count: blanks.length, length: 14, seconds: 0.2, effects: true });
+  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), length: 20, seconds: 0.2, effects: true });
   if (frame >= film.total) frame = 0;
 }
 
@@ -95,6 +107,7 @@ function paint() {
   const look = photos.length ? style : { ...style, title: 'recap26', layout: 'centro', months: true };
   const shown = frameAt(film, Math.floor(frame), look.layout, source, 3);
   paintFrame(ctx, shown, look, source, (id) => source[id].image);
+  if (!photos.length) tint(colorFor(look, shown.month)); // the whole page follows the demo
   $('bar').style.transform = `scaleX(${frame / film.total})`;
 }
 
@@ -102,7 +115,7 @@ let before = 0;
 function loop(now) {
   const dt = Math.min(100, now - before);
   before = now;
-  if (playing && !exporting && !editor.open && !picker.open) {
+  if (playing && !exporting && !editor.open && !picker.open && !tempo.open) {
     frame = (frame + (dt * FPS) / 1000) % film.total;
     paint();
   }
@@ -135,36 +148,54 @@ function info() {
   note([
     `${photos.length} ${photos.length === 1 ? 'foto' : 'fotos'}`,
     `${Math.round(s)} s`,
-    loops > 1 && `${loops} vueltas`,
+    loops > 1 && `cada una sale ${loops} veces`,
     seconds < 0.08 && 'son muchas, sube la duración',
   ].filter(Boolean).join(' · '));
 }
 
-/** Something changed: refresh everything that depends on it. */
-function update() {
-  const ink = inkFor(style.color);
-  const empty = !photos.length;
-  // The room is a shade off the video, so its edges read without a border.
-  const room = empty ? style.color
-    : ink === '#ffffff' ? (style.color === '#111111' ? '#232323' : mix(style.color, '#000000', 0.28))
-      : mix(style.color, '#ffffff', 0.4);
+let tinted = '';
+/** Dresses the page in a colour. Around a video, a shade off so its edges read. */
+function tint(color, framed = false) {
+  if (tinted === color + framed) return;
+  tinted = color + framed;
+  const ink = inkFor(color);
+  const room = !framed ? color
+    : ink === '#ffffff' ? (color === '#111111' ? '#232323' : mix(color, '#000000', 0.28))
+      : mix(color, '#ffffff', 0.4);
   const root = document.documentElement.style;
-  root.setProperty('--color', style.color);
+  root.setProperty('--color', color);
   root.setProperty('--room', room);
   root.setProperty('--ink', ink);
   root.setProperty('--paper', ink === '#ffffff' ? '#111111' : '#ffffff');
   document.querySelector('meta[name=theme-color]').content = room;
+}
+
+/** Something changed: refresh everything that depends on it. */
+function update() {
+  const empty = !photos.length;
+  tint(style.color, !empty);
   document.body.classList.toggle('empty', empty);
 
   makeBlanks();
   rebuild();
-  for (const b of $('swatches').children) press(b, b.dataset.color === style.color);
-  press($('custom').parentElement, !COLORS.includes(style.color));
+  const picked = style.byMonth ? style.monthColors[month] : style.color;
+  for (const b of $('swatches').children) press(b, b.dataset.color === picked);
+  press($('custom').parentElement, !COLORS.includes(picked));
+  $('custom').value = picked;
+  document.querySelectorAll('[data-bymonth]').forEach((b) => press(b, !!b.dataset.bymonth === style.byMonth));
+  $('month-colors').hidden = !style.byMonth;
+  [...$('month-colors').children].forEach((b, i) => {
+    b.style.setProperty('--c', style.monthColors[i]);
+    b.style.setProperty('--t', inkFor(style.monthColors[i]));
+    press(b, i === month);
+  });
+  press($('beat'), !!style.bpm);
+  $('beat').textContent = style.bpm ? `${style.bpm} bpm` : 'beat';
   document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === style.length));
   press($('effects'), style.effects);
   document.querySelectorAll('[data-layout]').forEach((b) => press(b, b.dataset.layout === style.layout));
   const now = currentPace();
-  $('speed').textContent = `${comma(now.seconds, 2)} s c/u`;
+  $('speed').textContent = `${comma(now.seconds, 2)} s`;
   $('slower').disabled = now.loops <= 1;
   $('faster').disabled = now.loops >= now.max;
   const dated = photos.some((p) => p.label);
@@ -212,6 +243,7 @@ function renderStrip() {
 }
 
 function refresh() {
+  byMonth(photos);
   frame = 0;
   update();
   renderStrip();
@@ -233,6 +265,12 @@ const picker = setupPicker({
   drawThumb,
   onFiles: addFiles,
   arrange: () => editor.show(photos[0]),
+});
+
+const tempo = setupTempo({
+  bpm: () => style.bpm,
+  setBpm(n) { style.bpm = n; update(); },
+  onClose() { frame = 0; setPlaying(!calm); },
 });
 
 function openTab(name) {
@@ -359,20 +397,41 @@ async function saveVideo() {
 
 // ---------- wiring ----------
 
+function setColor(c) {
+  if (style.byMonth) style.monthColors = style.monthColors.map((old, i) => (i === month ? c : old));
+  else style.color = c;
+  update();
+}
+$('month-colors').append(...MONTHS.map((name, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = name.slice(0, 3);
+  b.setAttribute('aria-label', `color de ${name}`);
+  b.onclick = () => {
+    month = i;
+    const card = film.scenes.find((s) => s.type === 'tarjeta' && s.label === name);
+    if (card) frame = card.start; // jump there, to see it
+    update();
+  };
+  return b;
+}));
+document.querySelectorAll('[data-bymonth]').forEach((b) => {
+  b.onclick = () => { style.byMonth = !!b.dataset.bymonth; update(); };
+});
+
 $('swatches').append(...COLORS.map((c) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.color = c;
   b.style.setProperty('--c', c);
   b.setAttribute('aria-label', `color ${c}`);
-  b.onclick = () => { style.color = c; update(); };
+  b.onclick = () => setColor(c);
   return b;
 }));
 const custom = document.createElement('label');
 custom.innerHTML = '<input type="color" id="custom" aria-label="otro color">';
 $('swatches').append(custom);
-$('custom').value = style.color;
-$('custom').oninput = (e) => { style.color = e.target.value; update(); };
+$('custom').oninput = (e) => setColor(e.target.value);
 
 $('pick').onclick = () => picker.show();
 addEventListener('dragover', (e) => e.preventDefault());
@@ -403,6 +462,7 @@ const step = (by) => {
 };
 $('slower').onclick = () => step(-1);
 $('faster').onclick = () => step(1);
+$('beat').onclick = () => tempo.show();
 $('effects').onclick = () => { style.effects = !style.effects; update(); };
 document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
