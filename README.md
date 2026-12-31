@@ -13,7 +13,7 @@ No hay build ni dependencias que instalar. Cualquier servidor estático funciona
 python3 -m http.server 8000
 ```
 
-Para publicarlo: GitHub → Settings → Pages → Deploy from a branch.
+Para publicarlo en Vercel: importar el repo, framework **Other**, sin build ni output. Cada push lo actualiza.
 Exportar necesita `https` (o `localhost`), por WebCodecs.
 
 ## cómo está armado
@@ -21,7 +21,6 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | archivo | qué hace |
 | --- | --- |
 | `js/film.js` | la película: escenas, tiempos y qué se dibuja en cada cuadro |
-| `js/calendar.js` | las hojas de calendario y el día marcado de cada foto |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
 | `js/picker.js` | la subida guiada: cuántas van, cuántas faltan y qué meses están vacíos |
 | `js/tempo.js` | marcar el ritmo de la canción tocando |
@@ -31,7 +30,7 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 
 La duración es fija (15, 30 o 60 s) y el año pasa **una sola vez, de enero a diciembre**. Cada mes es
 un capítulo: tarjeta, ráfaga y una escena de `SPECIALS` (`js/film.js`). Con pocas fotos se repiten
-dentro de su mes. Las que no tienen fecha van al final.
+dentro de su mes. El efecto se puede elegir por mes; en automático se evitan los que recortarían de más. Las que no tienen fecha van al final.
 
 Con "beat", los cortes caen en el tempo (bpm) de la canción que se pondrá después en Instagram.
 

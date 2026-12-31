@@ -80,8 +80,7 @@ const savedAt = (file) => (Date.now() - file.lastModified > DAY ? file.lastModif
 const PREVIEW = 720;
 
 export async function readPhoto(file) {
-  const sure = await takenAt(file) ?? namedAt(file.name);
-  const taken = sure ?? savedAt(file);
+  const taken = await takenAt(file) ?? namedAt(file.name) ?? savedAt(file);
   const { image, w, h } = await decode(file, (iw, ih) => PREVIEW / Math.max(iw, ih));
   return {
     file,
@@ -90,14 +89,12 @@ export async function readPhoto(file) {
     h,
     view: newView(),
     date: taken ?? file.lastModified,
-    day: sure ? new Date(sure).getDate() : 0, // only marked when it is certain
     label: taken ? MONTHS[new Date(taken).getMonth()] : '',
   };
 }
 
 /** Puts a photo in a month by hand, keeping "por fecha" in agreement. */
 export function setMonth(photo, month) {
-  if (photo.label !== MONTHS[month]) photo.day = 0;
   const d = new Date(photo.date);
   d.setMonth(month, Math.min(d.getDate(), 28));
   if (!photo.label) d.setFullYear(2026);
@@ -111,12 +108,15 @@ export function byMonth(photos) {
   return photos.sort((a, b) => rank(a) - rank(b));
 }
 
-/** [{ label, n }] for a list already in month order. */
-export function monthGroups(photos) {
+/** One group per month, for a list already in month order. */
+export function monthGroups(photos, effects = []) {
   const groups = [];
-  for (const { label } of photos) {
-    if (groups.at(-1)?.label === label) groups.at(-1).n++;
-    else groups.push({ label, n: 1 });
+  for (const { label, w, h } of photos) {
+    if (groups.at(-1)?.label !== label) {
+      groups.push({ label, n: 0, aspects: [], effect: effects[MONTHS.indexOf(label)] || 'auto' });
+    }
+    groups.at(-1).n++;
+    groups.at(-1).aspects.push(w / h);
   }
   return groups;
 }

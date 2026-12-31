@@ -118,13 +118,18 @@ canvas#film {
   cursor: pointer;
 }
 
-.swatches, #month-colors { display: flex; justify-content: flex-start; gap: 2px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
-.swatches::-webkit-scrollbar, #month-colors::-webkit-scrollbar { display: none; }
+.swatches, .tiles, .scroll { display: flex; justify-content: flex-start; gap: 2px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+.swatches::-webkit-scrollbar, .tiles::-webkit-scrollbar, .scroll::-webkit-scrollbar { display: none; }
 .swatches > * { flex: none; }
-#month-colors { gap: 4px; padding: 3px 16px; }
-#month-colors button { flex: none; width: 52px; min-height: 40px; padding: 0; border-radius: 0; opacity: 1; background: var(--c); color: var(--t); font-size: 15px; }
-#month-colors button[aria-pressed=true] { background: var(--c); color: var(--t); outline: 3px solid var(--ink); }
-#panel-color { gap: 4px; }
+.tiles { gap: 4px; padding: 3px 16px; }
+.tiles button { flex: none; width: 52px; min-height: 40px; padding: 0; border-radius: 0; opacity: 1; background: var(--c); color: var(--t); font-size: 15px; }
+.tiles button[aria-pressed=true] { background: var(--c); color: var(--t); outline: 3px solid var(--ink); }
+#month-effects { --c: color-mix(in srgb, var(--ink) 14%, transparent); --t: var(--ink); }
+#month-effects button:first-child { width: 66px; }
+#month-effects .own { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 3px; }
+.scroll button { flex: none; min-height: 38px; }
+#panel-color, #panel-efectos { gap: 4px; }
+#panel-efectos .row:last-child button { min-height: 38px; }
 #panel-color .row#color-mode button { min-height: 36px; }
 .swatches > * {
   position: relative;

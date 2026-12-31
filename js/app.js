@@ -1,4 +1,4 @@
-import { FPS, MONTHS, W, buildFilm, colorFor, frameAt, inkFor, loadFont, newView, pace, paintFrame, region } from './film.js';
+import { EFFECTS, FPS, MONTHS, W, buildFilm, colorFor, effectFits, frameAt, inkFor, loadFont, newView, pace, paintFrame, region } from './film.js';
 import { byMonth, monthGroups, readPhoto, setMonth } from './photos.js';
 import { setupEditor } from './editor.js';
 import { setupPicker } from './picker.js';
@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const YEAR = ['#1f35d6', '#f3b7c6', '#0f4a34', '#f6c62e', '#e8542a', '#7cc7f0',
   '#d3202f', '#b9d93b', '#5a2a82', '#ff8a5c', '#123a5a', '#7e170e'];
 const COLORS = ['#7e170e', '#111111', '#efece4', ...YEAR.slice(0, 11)];
-const KEY = 'recap26.v5';
+const KEY = 'recap26.v6';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const style = {
@@ -21,24 +21,25 @@ const style = {
   title: 'recap26',
   length: 30, // of the whole film, in seconds
   seconds: 0.2, // wanted per photo; the real value depends on how many there are
-  effects: true, // grids, strips, tunnels; off = only the shutter
+  effects: Array(12).fill('auto'), // one per month
   layout: 'centro',
   months: true,
-  calendar: true,
   numbers: true, // "tu año en números" before the ending
 };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
-  for (const k in style) if (typeof saved[k] === typeof style[k]) style[k] = saved[k];
+  for (const k in style) if (typeof saved[k] === typeof style[k] && Array.isArray(saved[k]) === Array.isArray(style[k])) style[k] = saved[k];
   const ok = (c) => /^#[\da-f]{6}$/i.test(c);
   if (!ok(style.color)) style.color = COLORS[0];
   if (style.monthColors.length !== 12 || !style.monthColors.every(ok)) style.monthColors = YEAR;
+  if (style.effects.length !== 12) style.effects = Array(12).fill('auto');
 } catch { /* private mode or old data */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(style)); } catch { /* ok */ } };
 
 let photos = [];
 let sorted = true; // until someone reorders by hand
 let month = 0; // the one whose colour is being chosen
+let effectMonth = -1; // the one whose effect is being chosen, -1 for all
 let film;
 let frame = 0;
 let playing = !calm;
@@ -72,7 +73,7 @@ function makeBlanks() {
     c.globalAlpha = [0.14, 0.9, 0.3, 0.2, 0.6, 0.1, 0.42, 0.24][(i * 3) % 8];
     c.fillStyle = ink;
     c.fillRect(0, 0, image.width, image.height);
-    return { image, w, h, label, day: (i * 11) % 28 + 1, view: newView() };
+    return { image, w, h, label, view: newView() };
   });
 }
 
@@ -94,12 +95,12 @@ function stats() {
 
 const options = () => ({
   stats: stats(),
-  groups: monthGroups(photos), calendar: style.calendar && style.months, bpm: style.bpm, length: style.length, seconds: style.seconds, effects: style.effects,
+  groups: monthGroups(photos, style.effects), bpm: style.bpm, length: style.length, seconds: style.seconds,
 });
 const currentPace = () => pace(options());
 
 function rebuild() {
-  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), calendar: true, length: 24, seconds: 0.2, effects: true });
+  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), length: 20, seconds: 0.2 });
   if (frame >= film.total) frame = 0;
 }
 
@@ -193,7 +194,12 @@ function update() {
   press($('beat'), !!style.bpm);
   $('beat').textContent = style.bpm ? `${style.bpm} bpm` : 'beat';
   document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === style.length));
-  press($('effects'), style.effects);
+  const chosen = effectMonth < 0 ? style.effects : [style.effects[effectMonth]];
+  document.querySelectorAll('[data-effect]').forEach((b) => press(b, chosen.every((e) => e === b.dataset.effect)));
+  [...$('month-effects').children].forEach((b, i) => {
+    press(b, i - 1 === effectMonth);
+    b.classList.toggle('own', i > 0 && style.effects[i - 1] !== 'auto');
+  });
   document.querySelectorAll('[data-layout]').forEach((b) => press(b, b.dataset.layout === style.layout));
   const now = currentPace();
   $('speed').textContent = `${comma(now.seconds, 2)} s`;
@@ -203,8 +209,6 @@ function update() {
   press($('months'), style.months && dated);
   $('months').disabled = !dated;
   press($('numbers'), style.numbers);
-  press($('calendar'), style.calendar && style.months && dated);
-  $('calendar').disabled = !dated || !style.months;
   $('months').textContent = dated ? 'meses' : 'fotos sin fecha';
 
   result = null;
@@ -405,6 +409,11 @@ function setColor(c) {
   else style.color = c;
   update();
 }
+/** Takes the preview to a month, to see what is being changed. */
+function jumpTo(name) {
+  const card = film.scenes.find((s) => s.type === 'tarjeta' && s.label === name);
+  if (card) frame = card.start;
+}
 $('month-colors').append(...MONTHS.map((name, i) => {
   const b = document.createElement('button');
   b.type = 'button';
@@ -412,12 +421,41 @@ $('month-colors').append(...MONTHS.map((name, i) => {
   b.setAttribute('aria-label', `color de ${name}`);
   b.onclick = () => {
     month = i;
-    const card = film.scenes.find((s) => s.type === 'tarjeta' && s.label === name);
-    if (card) frame = card.start; // jump there, to see it
+    jumpTo(name);
     update();
   };
   return b;
 }));
+$('month-effects').append(...['todos', ...MONTHS].map((name, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = i ? name.slice(0, 3) : name;
+  b.setAttribute('aria-label', `efecto de ${name}`);
+  b.onclick = () => {
+    effectMonth = i - 1;
+    jumpTo(name);
+    update();
+  };
+  return b;
+}));
+const EFFECT_NAMES = { auto: 'automático', solo: 'solo fotos', cuadricula: 'cuadrícula', tunel: 'túnel' };
+$('effect-list').append(...['auto', ...EFFECTS].map((effect) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.dataset.effect = effect;
+  b.textContent = EFFECT_NAMES[effect] || effect;
+  b.onclick = () => {
+    style.effects = style.effects.map((old, i) => (effectMonth < 0 || i === effectMonth ? effect : old));
+    update();
+    if (effectMonth < 0) return;
+    const name = MONTHS[effectMonth];
+    jumpTo(name);
+    const count = photos.filter((p) => p.label === name).length;
+    if (!effectFits(effect, count)) note(`${name} tiene pocas fotos para ese efecto`);
+  };
+  return b;
+}));
+
 document.querySelectorAll('[data-bymonth]').forEach((b) => {
   b.onclick = () => { style.byMonth = !!b.dataset.bymonth; update(); };
 });
@@ -466,12 +504,10 @@ const step = (by) => {
 $('slower').onclick = () => step(-1);
 $('faster').onclick = () => step(1);
 $('beat').onclick = () => tempo.show();
-$('effects').onclick = () => { style.effects = !style.effects; update(); };
 document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };
 
-$('calendar').onclick = () => { style.calendar = !style.calendar; update(); };
 $('numbers').onclick = () => { style.numbers = !style.numbers; update(); };
 
 $('title').value = style.title;
