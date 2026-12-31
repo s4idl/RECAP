@@ -1,18 +1,19 @@
-import { FPS, W, buildTimeline, drawFrame, inkFor, loadFont, pace } from './film.js';
+import { FPS, W, buildTimeline, drawFrame, inkFor, loadFont, newView, pace, region } from './film.js';
 import { readPhoto } from './photos.js';
+import { setupEditor } from './editor.js';
 import { exportFilm } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#7e170e', '#111111', '#1f35d6', '#0f4a34', '#e8542a', '#f3b7c6', '#efece4'];
-const KEY = 'recap26';
+const KEY = 'recap26.v2';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const style = {
   color: COLORS[0],
   title: 'recap26',
   length: 30, // of the whole film, in seconds
-  seconds: 0.28, // wanted per photo; the real value depends on how many there are
-  rhythm: 'acelera',
+  seconds: 0.2, // wanted per photo; the real value depends on how many there are
+  rhythm: 'frenetico',
   layout: 'centro',
   months: true,
 };
@@ -24,7 +25,6 @@ try {
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(style)); } catch { /* ok */ } };
 
 let photos = [];
-let selected = null;
 let timeline;
 let frame = 0;
 let playing = !calm;
@@ -40,11 +40,11 @@ ctx.scale(film.width / W, film.width / W);
 
 // Before any photo is added the film runs with blank prints, tinted from the
 // background, so the effect explains itself.
-const SHAPES = [[3, 4], [4, 3], [1, 1], [9, 16], [4, 5], [3, 2], [2, 3], [16, 9]];
+const BLANKS = [[3, 4], [4, 3], [1, 1], [9, 16], [4, 5], [3, 2], [2, 3], [16, 9]];
 let blanks = [];
 function makeBlanks() {
   const ink = inkFor(style.color);
-  blanks = SHAPES.map(([w, h], i) => {
+  blanks = BLANKS.map(([w, h], i) => {
     const image = document.createElement('canvas');
     image.width = w * 20;
     image.height = h * 20;
@@ -54,16 +54,16 @@ function makeBlanks() {
     c.globalAlpha = [0.14, 0.9, 0.3, 0.2, 0.6, 0.1, 0.42, 0.24][i];
     c.fillStyle = ink;
     c.fillRect(0, 0, image.width, image.height);
-    return { image, w, h, label: '' };
+    return { image, w, h, label: '', view: newView() };
   });
 }
 
-const currentPace = () => pace({ count: photos.length, length: style.length, seconds: style.seconds });
+const currentPace = () => pace({ count: photos.length, length: style.length, seconds: style.seconds, rhythm: style.rhythm });
 
 function rebuild() {
   timeline = photos.length
     ? buildTimeline({ count: photos.length, length: style.length, seconds: style.seconds, rhythm: style.rhythm })
-    : buildTimeline({ count: blanks.length, length: 9, seconds: 0.16, rhythm: 'acelera' });
+    : buildTimeline({ count: blanks.length, length: 9, seconds: 0.16, rhythm: 'frenetico' });
   if (frame >= timeline.total) frame = 0;
 }
 
@@ -78,7 +78,7 @@ let before = 0;
 function loop(now) {
   const dt = Math.min(100, now - before);
   before = now;
-  if (playing && !exporting) {
+  if (playing && !exporting && !editor.open) {
     frame = (frame + (dt * FPS) / 1000) % timeline.total;
     paint();
   }
@@ -137,7 +137,7 @@ function update() {
   for (const b of $('swatches').children) press(b, b.dataset.color === style.color);
   press($('custom').parentElement, !COLORS.includes(style.color));
   document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === style.length));
-  press($('ease'), style.rhythm === 'acelera');
+  press($('ease'), style.rhythm === 'frenetico');
   document.querySelectorAll('[data-layout]').forEach((b) => press(b, b.dataset.layout === style.layout));
   const now = currentPace();
   $('speed').textContent = `${comma(now.seconds, 2)} s c/u`;
@@ -155,61 +155,47 @@ function update() {
   save();
 }
 
-function thumb(p) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  const c = document.createElement('canvas');
-  c.width = 84;
-  c.height = 112;
-  const s = Math.max(84 / p.w, 112 / p.h);
-  c.getContext('2d').drawImage(p.image, (84 - p.w * s) / 2, (112 - p.h * s) / 2, p.w * s, p.h * s);
-  b.append(c);
-  b.onclick = () => select(selected === p ? null : p);
-  return b;
+function drawThumb(canvas, p) {
+  const src = region(p.view, p.w, p.h);
+  const w = src.w * p.image.width;
+  const h = src.h * p.image.height;
+  const s = Math.max(84 / w, 112 / h);
+  canvas.width = 84;
+  canvas.height = 112;
+  canvas.getContext('2d').drawImage(p.image, src.x * p.image.width, src.y * p.image.height, w, h,
+    (84 - w * s) / 2, (112 - h * s) / 2, w * s, h * s);
 }
 
 function renderStrip() {
   const add = document.createElement('label');
   add.htmlFor = 'files';
   add.textContent = '+';
-  add.setAttribute('aria-label', 'agregar fotos');
   photos.forEach((p, i) => {
-    p.thumb ??= thumb(p);
-    p.thumb.setAttribute('aria-label', `foto ${i + 1}`);
-    press(p.thumb, p === selected);
+    if (!p.thumb) {
+      p.thumb = document.createElement('button');
+      p.thumb.type = 'button';
+      p.thumb.append(document.createElement('canvas'));
+      p.thumb.onclick = () => editor.show(p);
+      drawThumb(p.thumb.firstChild, p);
+    }
+    p.thumb.setAttribute('aria-label', `acomodar foto ${i + 1}`);
   });
   $('strip').replaceChildren(add, ...photos.map((p) => p.thumb));
-  $('photo-actions').hidden = !!selected;
-  $('one-photo').hidden = !selected;
 }
 
-function select(p) {
-  selected = p;
-  if (p) {
-    // Hold the film on the photo being edited.
-    setPlaying(false);
-    const shot = timeline.shots.find((s) => s.photo === photos.indexOf(p));
-    frame = shot.start + Math.min(shot.len - 1, 6);
-    paint();
-  } else {
-    setPlaying(!calm);
-  }
+function refresh() {
+  frame = 0;
+  update();
   renderStrip();
 }
 
-function reorder(change) {
-  change();
-  update();
-  if (selected) select(selected); else { frame = 0; renderStrip(); paint(); }
-}
-
-function move(by) {
-  const i = photos.indexOf(selected);
-  const j = i + by;
-  if (j < 0 || j >= photos.length) return;
-  reorder(() => { [photos[i], photos[j]] = [photos[j], photos[i]]; });
-  selected.thumb.scrollIntoView({ block: 'nearest', inline: 'center' });
-}
+const editor = setupEditor({
+  photos: () => photos,
+  layout: () => style.layout,
+  drawThumb,
+  onChange(p) { if (p.thumb) drawThumb(p.thumb.firstChild, p); },
+  onClose: refresh,
+});
 
 function openTab(name) {
   for (const t of document.querySelectorAll('[role=tab]')) {
@@ -218,7 +204,6 @@ function openTab(name) {
     t.tabIndex = on ? 0 : -1;
     $(t.getAttribute('aria-controls')).hidden = !on;
   }
-  if (name !== 'fotos' && selected) select(null);
 }
 
 // ---------- photos in ----------
@@ -244,12 +229,10 @@ async function addFiles(list) {
   if (added.length) {
     byDate(added);
     photos.push(...added);
-    selected = null;
-    frame = 0;
     setPlaying(!calm);
     if (first) openTab('fotos');
-    update();
-    renderStrip();
+    refresh();
+    editor.show(added[0]);
   }
   if (bad) note(`${bad} ${bad === 1 ? 'foto no se pudo' : 'fotos no se pudieron'} abrir. prueba en jpg`);
 }
@@ -260,7 +243,6 @@ async function runExport() {
   exporting = new AbortController();
   document.body.classList.add('busy');
   $('play').disabled = true;
-  if (selected) select(null);
   $('export-text').textContent = '0% · cancelar';
   note('no cierres esta pantalla');
   let lock;
@@ -354,33 +336,21 @@ $('files').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
 
-$('play').onclick = () => { if (selected) select(null); else setPlaying(!playing); };
-$('by-date').onclick = () => reorder(() => byDate(photos));
-$('shuffle').onclick = () => reorder(() => {
+$('play').onclick = () => setPlaying(!playing);
+$('by-date').onclick = () => { byDate(photos); refresh(); };
+$('shuffle').onclick = () => {
   for (let i = photos.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [photos[i], photos[j]] = [photos[j], photos[i]];
   }
-});
+  refresh();
+};
 $('clear').onclick = () => {
   photos.forEach((p) => p.image.close());
   photos = [];
-  frame = 0;
   setPlaying(!calm);
-  update();
+  refresh();
 };
-$('move-left').onclick = () => move(-1);
-$('move-right').onclick = () => move(1);
-$('deselect').onclick = () => select(null);
-$('remove').onclick = () => {
-  const i = photos.indexOf(selected);
-  photos.splice(i, 1);
-  selected.image.close();
-  selected = photos[Math.min(i, photos.length - 1)] || null;
-  if (!selected) { frame = 0; setPlaying(!calm); }
-  reorder(() => {});
-};
-
 // Faster = the photos go round more times within the same length.
 const step = (by) => {
   const now = currentPace();
@@ -389,7 +359,7 @@ const step = (by) => {
 };
 $('slower').onclick = () => step(-1);
 $('faster').onclick = () => step(1);
-$('ease').onclick = () => { style.rhythm = style.rhythm === 'acelera' ? 'parejo' : 'acelera'; update(); };
+$('ease').onclick = () => { style.rhythm = style.rhythm === 'frenetico' ? 'parejo' : 'frenetico'; update(); };
 document.querySelectorAll('[data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };

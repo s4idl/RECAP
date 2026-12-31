@@ -146,6 +146,24 @@ canvas#film {
 #speed { width: 116px; line-height: 44px; text-align: center; }
 #slower, #faster { width: 44px; padding: 0; font-size: 24px; }
 
+input[type=range] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  height: 44px;
+  margin: 0 20px;
+  background: linear-gradient(var(--ink), var(--ink)) center / 100% 2px no-repeat;
+  cursor: pointer;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--ink); }
+
 #title {
   height: 48px;
   margin: 0 16px;
@@ -193,6 +211,29 @@ footer { padding: 6px 16px 0; text-align: center; }
 #files { position: absolute; width: 1px; height: 1px; opacity: 0; }
 #note { min-height: 17px; margin-top: 9px; font-size: 14px; opacity: .8; }
 
+/* ---------- arrange photos ---------- */
+
+#editor {
+  width: min(436px, calc(100vw - 24px));
+  height: min(680px, calc(100dvh - 24px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 12px 0 max(8px, env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 26px;
+  background: var(--color);
+  color: var(--ink);
+  overflow: hidden;
+}
+#editor[open] { display: flex; flex-direction: column; gap: 6px; animation: up .22s cubic-bezier(.2, .9, .3, 1); }
+#editor::backdrop { background: rgba(0, 0, 0, .55); }
+#editor header { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 4px 20px; }
+#done { height: 44px; padding: 0 20px; border-radius: 99px; background: var(--ink); color: var(--paper); }
+#crop { flex: 1; min-height: 0; width: 100%; touch-action: none; cursor: grab; }
+#crop:active { cursor: grabbing; }
+@keyframes up { from { transform: translateY(24px); opacity: 0; } }
+
 /* ---------- states ---------- */
 
 .empty #tools, .empty .bar, .empty #export, .empty #play, .empty #paused { display: none; }
@@ -209,5 +250,5 @@ body:not(.empty) #pick { display: none; }
   .row button { padding: 0 11px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { transition: none !important; animation: none !important; }
 }

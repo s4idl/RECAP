@@ -31,12 +31,6 @@
         <button type="button" id="shuffle">al azar</button>
         <button type="button" id="clear">empezar de cero</button>
       </div>
-      <div class="row" id="one-photo" hidden>
-        <button type="button" id="move-left" aria-label="mover antes">←</button>
-        <button type="button" id="move-right" aria-label="mover después">→</button>
-        <button type="button" id="remove">quitar</button>
-        <button type="button" id="deselect">listo</button>
-      </div>
     </div>
 
     <div class="panel" id="panel-color" role="tabpanel" aria-labelledby="tab-color" hidden>
@@ -50,7 +44,7 @@
         <button type="button" data-length="60">60 s <small>~200 fotos</small></button>
       </div>
       <div class="row">
-        <button type="button" id="ease">acelera</button>
+        <button type="button" id="ease">frenético</button>
         <button type="button" id="slower" aria-label="más lento">−</button>
         <output id="speed" aria-live="polite"></output>
         <button type="button" id="faster" aria-label="más rápido">+</button>
@@ -90,6 +84,27 @@
     <p id="note" role="status">no salen de tu celular</p>
   </footer>
 </main>
+
+<dialog id="editor" aria-label="acomoda tus fotos">
+  <header>
+    <span id="which" role="status"></span>
+    <button type="button" id="done">listo</button>
+  </header>
+  <canvas id="crop" role="img" aria-label="arrastra para mover la foto, pellizca para acercar"></canvas>
+  <div class="row" id="shapes">
+    <button type="button" data-shape="original">original</button>
+    <button type="button" data-shape="vertical">4:5</button>
+    <button type="button" data-shape="cuadrada">1:1</button>
+    <button type="button" data-shape="historia">9:16</button>
+  </div>
+  <input type="range" id="zoom" min="1" max="4" step="0.01" aria-label="acercar">
+  <div id="editor-strip" class="strip"></div>
+  <div class="row">
+    <button type="button" id="move-left">← antes</button>
+    <button type="button" id="remove">quitar</button>
+    <button type="button" id="move-right">después →</button>
+  </div>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

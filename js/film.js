@@ -5,11 +5,13 @@ export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
 
-const INTRO = 34; // title, digits rolling
-const ROLL = 20; // frames until the digits settle
-const HOLD = 16; // extra frames on the last photo
-const BLADE = 6; // shutter opening / closing
-const OUTRO = 44; // title again
+const INTRO = 24; // title
+const FLASH = 3; // title again, for a blink, between photos
+const SNAP = 2; // frames a photo takes to land after a cut
+const STEPS = [1, 0.7, 0.46, 0.26]; // the last photo leaves in hard steps
+const STEP_LEN = 3;
+const HOLD = 6 + STEPS.length * STEP_LEN; // extra frames on the last photo
+const OUTRO = 40; // title
 const TITLE_SIZE = 122;
 const TRACKING = -0.024;
 const FONT = '"Heros", "Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -18,38 +20,45 @@ export const loadFont = () => document.fonts.load(`700 100px "Heros"`, 'recap26'
 
 // ---------- timeline ----------
 
-// "acelera": opens slow, hits full shutter speed, eases into the last photo.
-function weight(i, n, rhythm) {
-  if (rhythm !== 'acelera') return 1;
-  const ramp = Math.max(1, Math.min(7, Math.floor(n / 3)));
-  const head = Math.max(0, 1 - i / ramp);
-  const tail = Math.max(0, 1 - (n - 1 - i) / ramp);
-  return 1 + 2.4 * head * head + 1.6 * tail * tail;
-}
+// "frenetico": bursts of very short shots broken by a longer one, so the eye
+// gets something to hold on to. The average stays the same.
+const BURST = [1.8, 0.55, 0.55, 0.55, 1.5, 0.55, 0.55, 1.9, 0.55, 0.55, 0.55];
+const weight = (i, rhythm) => (rhythm === 'frenetico' ? BURST[i % BURST.length] : 1);
+
+const flashes = (n, length, rhythm) => (rhythm === 'frenetico'
+  ? Math.min(Math.floor(n / 5), Math.max(0, Math.round(length / 2.5) - 1)) : 0);
 
 // The film has a fixed length. Every photo appears the same number of times
 // ("loops"), as many as it takes to get close to the wanted time per photo.
-const budget = (length) => length * FPS - INTRO - HOLD - OUTRO;
+const budget = (n, length, rhythm) =>
+  length * FPS - INTRO - HOLD - OUTRO - flashes(n, length, rhythm) * FLASH;
 const MIN_LEN = 2; // frames; any faster and a photo is not really seen
 
-export function pace({ count, length, seconds }) {
+export function pace({ count, length, seconds, rhythm }) {
   if (count < 2) return { loops: 1, max: 1, seconds: count ? 4 : 0, at: () => 4 };
-  const at = (loops) => budget(length) / FPS / (count * loops);
-  const max = Math.max(1, Math.floor(budget(length) / (count * MIN_LEN)));
-  const loops = Math.max(1, Math.min(max, Math.round(budget(length) / FPS / (count * seconds))));
+  const at = (loops) => budget(count * loops, length, rhythm) / FPS / (count * loops);
+  const max = Math.max(1, Math.floor((at(1) * FPS) / MIN_LEN));
+  const loops = Math.max(1, Math.min(max, Math.round(at(1) / seconds)));
   return { loops, max, seconds: Math.max(MIN_LEN / FPS, at(loops)), at };
 }
 
 export function buildTimeline({ count, length, seconds, rhythm }) {
-  const p = pace({ count, length, seconds });
+  const p = pace({ count, length, seconds, rhythm });
   const n = count * p.loops;
-  const weights = Array.from({ length: n }, (_, i) => weight(i, n, rhythm));
+  const blinks = flashes(n, length, rhythm);
+  const weights = Array.from({ length: n }, (_, i) => weight(i, rhythm));
   const sum = weights.reduce((a, b) => a + b, 0);
-  const unit = (count < 2 ? p.seconds * FPS : budget(length)) / (sum || 1);
+  const unit = (count < 2 ? p.seconds * FPS : budget(n, length, rhythm)) / (sum || 1);
   const shots = [];
   let ideal = INTRO;
   let at = INTRO;
+  let blinked = 0;
   for (let i = 0; i < n; i++) {
+    if (i && blinked < blinks && i >= ((blinked + 1) * n) / (blinks + 1)) {
+      blinked++;
+      ideal += FLASH;
+      at += FLASH; // no shot here: the title shows
+    }
     ideal += weights[i] * unit; // rounding against the running total keeps the length exact
     let len = Math.max(MIN_LEN, Math.round(ideal) - at);
     if (i === n - 1) len += HOLD;
@@ -82,15 +91,40 @@ const BOXES = {
 };
 const MIX = ['centro', 'chica', 'completa', 'centro', 'grande', 'chica', 'completa', 'grande'];
 
-export function fitPhoto(layout, k, w, h) {
-  const mode = layout === 'mezcla' ? MIX[k % MIX.length] : layout;
-  if (mode === 'completa') {
-    const s = Math.max(W / w, H / h);
-    return { w: w * s, h: h * s, full: true };
-  }
+const modeOf = (layout, k) => (layout === 'mezcla' ? MIX[k % MIX.length] : layout);
+
+// How a photo was arranged by hand: shape of the crop, zoom, and the point of
+// the photo (0..1) that stays in the middle.
+export const SHAPES = { original: 0, vertical: 4 / 5, cuadrada: 1, historia: W / H };
+export const newView = () => ({ shape: 'original', zoom: 1, cx: 0.5, cy: 0.5 });
+
+/** Visible part of the photo, in 0..1 units, never past its edges. */
+export function region({ shape, zoom, cx, cy }, w, h, full) {
+  const aspect = full ? W / H : SHAPES[shape] || w / h;
+  const rw = Math.min(1, (aspect * h) / w) / zoom;
+  const rh = Math.min(1, w / (aspect * h)) / zoom;
+  const inside = (c, r) => Math.max(0, Math.min(1 - r, c - r / 2));
+  return { x: inside(cx, rw), y: inside(cy, rh), w: rw, h: rh, aspect };
+}
+
+function place(layout, k, photo) {
+  const mode = modeOf(layout, k);
+  const full = mode === 'completa';
+  const src = region(photo.view, photo.w, photo.h, full);
+  if (full) return { w: W, h: H, src };
   const [bw, bh] = BOXES[mode];
-  const s = Math.min(bw / w, bh / h);
-  return { w: w * s, h: h * s, full: false };
+  const w = Math.min(bw, bh * src.aspect);
+  return { w, h: w / src.aspect, src };
+}
+
+/** Scale at which the original has to be decoded to look sharp in the film. */
+export function sharpScale(layout, view, w, h) {
+  const need = (mode) => {
+    const box = place(mode, 0, { view, w, h });
+    return box.w / (box.src.w * w);
+  };
+  const s = layout === 'mezcla' ? Math.max(need('completa'), need('grande')) : need(layout);
+  return Math.min(s * 1.05, 4096 / Math.max(w, h));
 }
 
 // ---------- colour ----------
@@ -105,8 +139,6 @@ export function inkFor(hex) {
 }
 
 // ---------- drawing ----------
-
-const easeOut = (t) => 1 - (1 - t) ** 3;
 
 function drawText(ctx, text, x, y, size, color) {
   ctx.font = `700 ${size}px ${FONT}`;
@@ -127,29 +159,15 @@ function drawText(ctx, text, x, y, size, color) {
   });
 }
 
-function drawTitle(ctx, title, ink, frame) {
-  let text = title;
-  if (frame < ROLL) {
-    // Digits flick through like a shutter counter; the last one settles last.
-    const digits = (title.match(/\d/g) || []).length;
-    let seen = 0;
-    text = title.replace(/\d/g, (d) => {
-      const stop = ROLL - (digits - 1 - seen) * 5;
-      seen++;
-      if (frame >= stop) return d;
-      const tick = Math.floor(frame / 2);
-      const settle = Math.floor((stop - 1) / 2);
-      return String((Number(d) + (settle - tick + 1) * (seen % 2 ? 3 : 7)) % 10);
-    });
-  }
+function drawTitle(ctx, title, ink) {
   ctx.font = `700 ${TITLE_SIZE}px ${FONT}`;
-  const width = ctx.measureText(text).width * 0.95;
+  const width = ctx.measureText(title).width * 0.95;
   const size = Math.min(TITLE_SIZE, (TITLE_SIZE * 900) / Math.max(1, width));
-  drawText(ctx, text, W / 2, H / 2 + size * 0.36, size, ink);
+  drawText(ctx, title, W / 2, H / 2 + size * 0.36, size, ink);
 }
 
 /**
- * @param getPhoto (index) => { image, w, h, label } or null
+ * @param getPhoto (index) => { image, w, h, label, view } or null
  */
 export function drawFrame(ctx, frame, timeline, style, getPhoto) {
   const { color, title, layout, months } = style;
@@ -160,33 +178,28 @@ export function drawFrame(ctx, frame, timeline, style, getPhoto) {
   const shot = shotAt(timeline, frame);
   const photo = shot && getPhoto(shot.photo);
   if (!photo) {
-    drawTitle(ctx, title, ink, frame < timeline.end ? frame : ROLL);
+    drawTitle(ctx, title, ink);
     return;
   }
 
   const t = frame - shot.start;
-  const first = shot.k === 0;
-  const last = shot.k === timeline.shots.length - 1;
-  let open = 1;
-  if (first) open = Math.min(open, easeOut(Math.min(1, (t + 1) / BLADE)));
-  if (last) open = Math.min(open, 1 - easeOut(Math.max(0, 1 - (shot.len - t) / BLADE)));
-  if (open < 1) drawTitle(ctx, title, ink, ROLL);
-
-  const box = fitPhoto(layout, shot.k, photo.w, photo.h);
-  // Each cut lands with a tiny recoil, then keeps drifting while it is held.
-  const scale = 1 + 0.055 * Math.exp(-t / 2) + 0.0007 * t;
+  const left = shot.len - t; // frames until the cut
+  const box = place(layout, shot.k, photo);
+  let scale = t < SNAP ? 1 + 0.035 * (SNAP - t) : 1;
+  let leaving = false;
+  if (shot.k === timeline.shots.length - 1 && left <= STEPS.length * STEP_LEN) {
+    scale = STEPS[STEPS.length - Math.ceil(left / STEP_LEN)];
+    leaving = true;
+  }
   const w = box.w * scale;
   const h = box.h * scale;
-  const clipH = (box.full ? H : h) * open;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, (H - clipH) / 2, W, clipH);
-  ctx.clip();
+  const { image } = photo;
+  const { src } = box;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(photo.image, (W - w) / 2, (H - h) / 2, w, h);
-  ctx.restore();
+  ctx.drawImage(image, src.x * image.width, src.y * image.height, src.w * image.width, src.h * image.height,
+    (W - w) / 2, (H - h) / 2, w, h);
 
-  if (months && photo.label && open === 1) {
+  if (months && photo.label && !leaving) {
     ctx.save();
     const over = box.h > 1200;
     if (over) {

@@ -22,11 +22,12 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | --- | --- |
 | `js/film.js` | la película: tiempos, encuadres y qué se dibuja en cada cuadro |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
+| `js/editor.js` | el modal para acomodar, recortar y ordenar |
 | `js/export.js` | dibuja cuadro por cuadro y codifica el MP4 |
 | `js/app.js` | la interfaz |
 
 La duración es fija (15, 30 o 60 s) y todas las fotos salen el mismo número de veces.
-Colores: `COLORS` en `js/app.js`. Duración de intro, cierre y obturador: constantes al inicio de `js/film.js`.
+Colores: `COLORS` en `js/app.js`. Duración de intro, destellos y cierre: constantes al inicio de `js/film.js`.
 
 ## créditos
 

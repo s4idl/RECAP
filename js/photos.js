@@ -1,6 +1,8 @@
 // Reading photos: decode, downscale and find out when they were taken.
 // Everything stays in the browser.
 
+import { newView } from './film.js';
+
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
   'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
@@ -78,6 +80,7 @@ export async function readPhoto(file) {
     image,
     w,
     h,
+    view: newView(),
     date: taken ?? file.lastModified,
     label: taken ? MONTHS[new Date(taken).getMonth()] : '',
   };

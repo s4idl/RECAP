@@ -2,7 +2,7 @@
 // frame is ever dropped, however slow the phone is.
 
 import { Muxer, ArrayBufferTarget } from '../vendor/mp4-muxer.mjs';
-import { W, H, FPS, drawFrame, fitPhoto, shotAt } from './film.js';
+import { W, H, FPS, drawFrame, sharpScale, shotAt } from './film.js';
 import { decode } from './photos.js';
 
 const CODECS = [
@@ -34,10 +34,6 @@ async function pickCodec() {
 function photoCache(photos, layout) {
   const LIMIT = 8;
   const cache = new Map();
-  const scale = (w, h) => {
-    const box = fitPhoto(layout === 'mezcla' ? 'completa' : layout, 0, w, h);
-    return (box.w / w) * 1.05;
-  };
   const release = (entry) => entry.then((p) => p.image.close(), () => {});
   return {
     get(i) {
@@ -45,7 +41,8 @@ function photoCache(photos, layout) {
       if (entry) {
         cache.delete(i);
       } else {
-        entry = decode(photos[i].file, scale).then((p) => ({ ...p, label: photos[i].label }));
+        entry = decode(photos[i].file, (w, h) => sharpScale(layout, photos[i].view, w, h))
+          .then((p) => ({ ...p, label: photos[i].label, view: photos[i].view }));
         entry.catch(() => {}); // surfaced by whoever awaits it
       }
       cache.set(i, entry);
