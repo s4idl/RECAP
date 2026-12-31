@@ -15,6 +15,7 @@ const CARD = 7; // giant card that opens each month
 const STAT = 15; // each "your year in numbers" card
 const FINALE = { fill: 26, hold: 16, empty: 14 }; // mosaic of the whole year
 const GAP = 12; // between photos in grids
+const SIDE = 88; // strip on the left where the month stands, never under a photo
 const TITLE_SIZE = 122;
 const TRACKING = -0.03;
 const FONT = '"Recap Black", "Helvetica Neue", Helvetica, Arial, sans-serif';
@@ -372,6 +373,7 @@ export function pace(opts) {
 
 /**
  * @param opts.groups [{ label, n, effect, aspects }] photos per month, in the order given
+ * @param opts.months whether the month is written beside the photos
  * @param opts.bpm tempo of the song the video will be used with, 0 for none
  */
 export function buildFilm(opts) {
@@ -423,7 +425,21 @@ export function buildFilm(opts) {
     s.beat = beat;
     SCENES[s.type]?.prepare?.(s);
   });
-  return { scenes: list, outro: at.at(-1), total: end || at.at(-1) + OUTRO };
+  return { months: opts.months, scenes: list, outro: at.at(-1), total: end || at.at(-1) + OUTRO };
+}
+
+/**
+ * Makes room for the month. Photos that fill the screen fill what is left of
+ * it; those that already leave enough margin stay where they are.
+ */
+function beside(layers, type) {
+  if (type === 'carrete') return layers;
+  const k = (W - SIDE) / W;
+  return layers.map((l) => {
+    if ((type === 'rafaga' || type === 'salida') && l.max <= W - SIDE * 2) return l;
+    const fills = type !== 'cascada' && (type !== 'rafaga' && type !== 'salida' || Math.abs(l.h * W - l.w * H) < W);
+    return { ...l, x: SIDE + l.x * k, w: l.w * k, h: fills ? l.h : l.h * k };
+  });
 }
 
 const CARDS = ['ancho', 'pila', 'vertical'];
@@ -446,14 +462,19 @@ export function frameAt(film, frame, layout, photos, slices = 14) {
     const m = MONTHS.indexOf(s.label);
     return { steps: [], card: s.label, month: s.label, invert: s.chapter % 2 === 0, size: CARDS[m % CARDS.length], t: frame - s.start };
   }
-  const { layers } = SCENES[s.type];
+  const scene = SCENES[s.type];
+  const layers = (at) => {
+    const now = scene.layers(at, s, photos, layout);
+    const side = film.months && s.label && !now.headline ? SIDE : 0;
+    return { ...now, side, layers: side ? beside(now.layers, s.type) : now.layers };
+  };
   const t = frame - s.start;
-  const now = layers(t, s, photos, layout);
+  const now = layers(t);
   const steps = [now.layers];
   if (now.blur) {
-    for (let i = 1; i < slices; i++) steps.push(layers(t + (i / slices) * 0.6, s, photos, layout).layers);
+    for (let i = 1; i < slices; i++) steps.push(layers(t + (i / slices) * 0.6).layers);
   }
-  return { steps, title: now.title, label: s.label, month: s.label, headline: now.headline };
+  return { steps, title: now.title, label: s.label, month: s.label, headline: now.headline, side: now.side };
 }
 
 // ---------- colour ----------
@@ -544,19 +565,14 @@ function drawStat(ctx, big, small, ink) {
   drawText(ctx, small, W / 2, y + Math.max(size * 0.12, 30) + under * 0.95, under, ink);
 }
 
-// Month indicator. The pill is the background colour, so over the plain ground
-// only the word shows, and over photos it stays readable.
-function drawMonth(ctx, label, color, ink) {
-  const size = 66;
-  const y = 1622;
-  ctx.font = `900 ${size}px ${FONT}`;
-  const w = ctx.measureText(label).width * 0.96 + 72;
-  const h = 104;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(W / 2 - w / 2, y - h / 2, w, h, h / 2);
-  ctx.fill();
-  drawText(ctx, label, W / 2, y + size * 0.32, size, ink);
+// Which month it is: small, standing on the left edge, clear of the photos.
+function drawMonth(ctx, label, ink) {
+  const size = 62;
+  ctx.save();
+  ctx.translate(SIDE / 2, H / 2);
+  ctx.rotate(-Math.PI / 2);
+  drawText(ctx, label, 0, size * 0.27, size, ink);
+  ctx.restore();
 }
 
 const cropOf = (l, photo) => region(photo.view, photo.w, photo.h, l.w / l.h);
@@ -567,13 +583,20 @@ export function scaleFor(layer, photo) {
   return Math.min(1, need, 4096 / Math.max(photo.w, photo.h));
 }
 
-function drawLayers(ctx, layers, photos, imageOf) {
+function drawLayers(ctx, layers, photos, imageOf, side = 0) {
+  ctx.save();
+  if (side) {
+    ctx.beginPath();
+    ctx.rect(side, 0, W - side, H);
+    ctx.clip();
+  }
   for (const l of layers) {
     const image = imageOf(l.id);
     const src = cropOf(l, photos[l.id]);
     ctx.drawImage(image, src.x * image.width, src.y * image.height, src.w * image.width, src.h * image.height,
       l.x - l.w / 2, l.y - l.h / 2, l.w, l.h);
   }
+  ctx.restore();
 }
 
 let slice; // scratch canvas for motion blur
@@ -595,15 +618,14 @@ export function paintFrame(ctx, shown, style, photos, imageOf) {
     if (shown.size) POSTERS[shown.size](ctx, text, front, shown.t); else drawTitle(ctx, text, front);
   }
   // In some bursts the month is a headline the photos sit on.
-  const headline = months && shown.label && shown.headline;
-  if (headline) {
+  if (months && shown.label && shown.headline) {
     const size = fit(ctx, shown.label, FULL, 520);
     drawText(ctx, shown.label, W / 2, shown.headline + size * 0.08, size, ink);
   }
 
   const { steps } = shown;
   if (steps.length === 1) {
-    drawLayers(ctx, steps[0], photos, imageOf);
+    drawLayers(ctx, steps[0], photos, imageOf, shown.side);
   } else if (steps.length) {
     const { width, height } = ctx.canvas;
     slice ??= document.createElement('canvas');
@@ -614,12 +636,12 @@ export function paintFrame(ctx, shown, style, photos, imageOf) {
     steps.forEach((layers, i) => {
       c.fillStyle = back;
       c.fillRect(0, 0, W, H);
-      drawLayers(c, layers, photos, imageOf);
+      drawLayers(c, layers, photos, imageOf, shown.side);
       ctx.globalAlpha = 1 / (i + 1); // running average of all slices
       ctx.drawImage(slice, 0, 0, W, H);
     });
     ctx.globalAlpha = 1;
   }
 
-  if (months && shown.label && !headline) drawMonth(ctx, shown.label, color, ink);
+  if (shown.side) drawMonth(ctx, shown.label, ink);
 }

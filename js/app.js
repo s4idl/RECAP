@@ -95,12 +95,12 @@ function stats() {
 
 const options = () => ({
   stats: stats(),
-  groups: monthGroups(photos, style.effects), bpm: style.bpm, length: style.length, seconds: style.seconds,
+  groups: monthGroups(photos, style.effects), months: style.months, bpm: style.bpm, length: style.length, seconds: style.seconds,
 });
 const currentPace = () => pace(options());
 
 function rebuild() {
-  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), length: 20, seconds: 0.2 });
+  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), months: true, length: 20, seconds: 0.2 });
   if (frame >= film.total) frame = 0;
 }
 
