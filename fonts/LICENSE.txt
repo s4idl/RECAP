@@ -1,0 +1,4 @@
+heros-bold.woff2 is a Latin subset of TeX Gyre Heros Bold, a free Helvetica-style face.
+Copyright 2007-2018 B. Jackowski and J. M. Nowacki (on behalf of TeX users groups).
+Released under the GUST Font License (GFL), based on the LaTeX Project Public License 1.3c.
+https://www.gust.org.pl/projects/e-foundry/licenses
