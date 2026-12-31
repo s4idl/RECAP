@@ -21,6 +21,7 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | archivo | qué hace |
 | --- | --- |
 | `js/film.js` | la película: escenas, tiempos y qué se dibuja en cada cuadro |
+| `js/calendar.js` | las hojas de calendario y el día marcado de cada foto |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
 | `js/picker.js` | la subida guiada: cuántas van, cuántas faltan y qué meses están vacíos |
 | `js/tempo.js` | marcar el ritmo de la canción tocando |

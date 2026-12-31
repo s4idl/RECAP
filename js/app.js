@@ -24,6 +24,7 @@ const style = {
   effects: true, // grids, strips, tunnels; off = only the shutter
   layout: 'centro',
   months: true,
+  calendar: true,
   numbers: true, // "tu año en números" before the ending
 };
 try {
@@ -71,7 +72,7 @@ function makeBlanks() {
     c.globalAlpha = [0.14, 0.9, 0.3, 0.2, 0.6, 0.1, 0.42, 0.24][(i * 3) % 8];
     c.fillStyle = ink;
     c.fillRect(0, 0, image.width, image.height);
-    return { image, w, h, label, view: newView() };
+    return { image, w, h, label, day: (i * 11) % 28 + 1, view: newView() };
   });
 }
 
@@ -93,12 +94,12 @@ function stats() {
 
 const options = () => ({
   stats: stats(),
-  groups: monthGroups(photos), bpm: style.bpm, length: style.length, seconds: style.seconds, effects: style.effects,
+  groups: monthGroups(photos), calendar: style.calendar && style.months, bpm: style.bpm, length: style.length, seconds: style.seconds, effects: style.effects,
 });
 const currentPace = () => pace(options());
 
 function rebuild() {
-  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), length: 20, seconds: 0.2, effects: true });
+  film = buildFilm(photos.length ? options() : { groups: monthGroups(blanks), calendar: true, length: 24, seconds: 0.2, effects: true });
   if (frame >= film.total) frame = 0;
 }
 
@@ -202,6 +203,8 @@ function update() {
   press($('months'), style.months && dated);
   $('months').disabled = !dated;
   press($('numbers'), style.numbers);
+  press($('calendar'), style.calendar && style.months && dated);
+  $('calendar').disabled = !dated || !style.months;
   $('months').textContent = dated ? 'meses' : 'fotos sin fecha';
 
   result = null;
@@ -468,6 +471,7 @@ document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = (
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };
 
+$('calendar').onclick = () => { style.calendar = !style.calendar; update(); };
 $('numbers').onclick = () => { style.numbers = !style.numbers; update(); };
 
 $('title').value = style.title;

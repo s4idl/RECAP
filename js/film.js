@@ -2,6 +2,8 @@
 // are on screen and where, and `paintFrame` draws that. Preview and export both
 // use them, so what you see is exactly what you save.
 
+import { calendarKit } from './calendar.js';
+
 export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
@@ -12,6 +14,7 @@ export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'j
 const INTRO = 32; // title: small, full width, then only the year
 const OUTRO = 46; // title: small, then full width
 const CARD = 7; // giant card that opens each month
+const PAGE = 7; // and its calendar page, right after
 const STAT = 15; // each "your year in numbers" card
 const FINALE = { fill: 26, hold: 16, empty: 14 }; // mosaic of the whole year
 const GAP = 12; // between photos in grids
@@ -126,7 +129,7 @@ const SCENES = {
       const again = s.ids[i - 1] === id;
       const [w, h] = boxFor(again ? 'mezcla' : layout, again ? i : s.first + i, photos[id]);
       const z = land(t - s.cuts[i]);
-      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], headline: s.chapter % 2 === 1 && h <= 1200 ? (H - h) / 2 : 0 };
+      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], day: photos[id].day, headline: s.chapter % 2 === 1 && h <= 1200 ? (H - h) / 2 : 0 };
     },
   },
 
@@ -224,6 +227,17 @@ const SCENES = {
     },
   },
 
+  // Wall calendar: photo above, sheet below, the day it was taken marked.
+  almanaque: {
+    size: (n) => n * 1.35,
+    layers(t, s, photos) {
+      const i = Math.min(s.ids.length - 1, Math.floor((t / s.len) * s.ids.length));
+      const h = 900;
+      const id = s.ids[i];
+      return { layers: [{ id, x: W / 2, y: h / 2, w: W, h, max: W }], day: photos[id].day, half: h };
+    },
+  },
+
   // Tunnel: each photo grows out of the middle of the one before.
   tunel: {
     size: (n) => n * 1.15 + 0.8,
@@ -276,14 +290,15 @@ const SCENES = {
 // Each month is a chapter: its card, a burst, and one of these. Which one comes
 // first changes from month to month.
 const SPECIALS = [
-  ['cuadricula', 9, 3], ['carrete', 5], ['cascada', 5],
+  ['cuadricula', 9, 3], ['almanaque', 4], ['carrete', 5], ['cascada', 5],
   ['cuadricula', 4, 2], ['tunel', 4], ['bandas', 3],
 ];
 const MOSAICS = [[5, 8], [4, 6], [3, 4], [2, 3], [2, 2]];
 
 // The year goes by once, in order. When there are few photos they repeat inside
 // their own month, never across months.
-function write(groups, loops, effects) {
+function write(groups, loops, effects, calendar) {
+  const specials = SPECIALS.filter(([type]) => calendar || type !== 'almanaque');
   const scenes = [];
   const seen = {};
   let from = 0;
@@ -299,9 +314,9 @@ function write(groups, loops, effects) {
     const slots = distinct * loops;
     for (let round = 0; at < slots; round++) {
       const left = slots - at;
-      const order = SPECIALS.map((_, i) => SPECIALS[(chapter + round + i) % SPECIALS.length]);
+      const order = specials.map((_, i) => specials[(chapter + round + i) % specials.length]);
       // A 3x3 is fine with eight photos: a single one shows twice.
-      const special = effects && order.find(([, n]) => n <= left + (n === 9) && n <= distinct + (n === 9));
+      const special = effects && (label || !calendar ? order : order.filter(([type]) => type !== 'almanaque')).find(([, n]) => n <= left + (n === 9) && n <= distinct + (n === 9));
       if (!special) { add('rafaga', left); break; }
       const rest = Math.max(0, left - special[1]);
       const burst = rest <= 5 ? rest : 4;
@@ -322,13 +337,16 @@ const MIN_UNIT = 2.5; // frames per photo; any faster and nothing is really seen
 
 const countOf = (groups) => groups.reduce((sum, g) => sum + g.n, 0);
 
-function plan({ groups, length, effects, stats = [] }, loops) {
-  const scenes = write(groups, loops, effects);
+const cardLen = ({ calendar, length }) => (!calendar ? CARD : length < 20 ? 9 : CARD + PAGE);
+
+function plan(opts, loops) {
+  const { groups, length, effects, stats = [] } = opts;
+  const scenes = write(groups, loops, effects, opts.calendar);
   const mosaic = effects && finaleFor(countOf(groups));
   let room = length * FPS - INTRO - OUTRO - (mosaic ? FINALE_LEN : EXIT_LEN) - stats.length * STAT;
   let size = 0;
   for (const s of scenes) {
-    if (s.type === 'tarjeta') room -= CARD;
+    if (s.type === 'tarjeta') room -= cardLen(opts);
     else size += SCENES[s.type].size(s.n);
   }
   return { scenes, mosaic, unit: room / size };
@@ -346,6 +364,7 @@ export function pace(opts) {
 
 /**
  * @param opts.groups [{ label, n }] photos per month, in the order they are given
+ * @param opts.calendar whether months come with their calendar
  * @param opts.bpm tempo of the song the video will be used with, 0 for none
  */
 export function buildFilm(opts) {
@@ -356,7 +375,7 @@ export function buildFilm(opts) {
     ? { scenes: write(groups, 1, false), unit: 4 * FPS }
     : plan(opts, pace(opts).loops);
 
-  const sizes = scenes.map((s) => (s.type === 'tarjeta' ? CARD : SCENES[s.type].size(s.n) * unit));
+  const sizes = scenes.map((s) => (s.type === 'tarjeta' ? cardLen(opts) : SCENES[s.type].size(s.n) * unit));
   const list = [...scenes];
   const add = (s, size) => { list.push(s); sizes.push(size); };
   if (!mosaic) {
@@ -397,7 +416,7 @@ export function buildFilm(opts) {
     s.beat = beat;
     SCENES[s.type]?.prepare?.(s);
   });
-  return { scenes: list, outro: at.at(-1), total: end || at.at(-1) + OUTRO };
+  return { calendar: opts.calendar, scenes: list, outro: at.at(-1), total: end || at.at(-1) + OUTRO };
 }
 
 const CARDS = ['ancho', 'pila', 'vertical'];
@@ -418,6 +437,9 @@ export function frameAt(film, frame, layout, photos, slices = 14) {
   if (s.type === 'dato') return { steps: [], big: s.big, small: s.small, invert: s.invert };
   if (s.type === 'tarjeta') {
     const m = MONTHS.indexOf(s.label);
+    const t = frame - s.start;
+    const poster = film.calendar ? Math.round(s.len * 0.42) : s.len;
+    if (t >= poster) return { steps: [], page: t - poster, month: s.label };
     return { steps: [], card: s.label, month: s.label, invert: s.chapter % 2 === 0, size: CARDS[m % CARDS.length], t: frame - s.start };
   }
   const { layers } = SCENES[s.type];
@@ -427,7 +449,10 @@ export function frameAt(film, frame, layout, photos, slices = 14) {
   if (now.blur) {
     for (let i = 1; i < slices; i++) steps.push(layers(t + (i / slices) * 0.6, s, photos, layout).layers);
   }
-  return { steps, title: now.title, label: s.label, month: s.label, headline: now.headline };
+  return { steps, title: now.title, label: s.label, month: s.label, headline: now.headline,
+    day: now.day, half: now.half,
+    // Bursts without a headline get the month's numbers behind them.
+    backdrop: film.calendar && !!s.label && s.type === 'rafaga' && !now.headline };
 }
 
 // ---------- colour ----------
@@ -510,6 +535,8 @@ const POSTERS = {
   },
 };
 
+const calendar = calendarKit({ W, H, draw: drawText, fit });
+
 function drawStat(ctx, big, small, ink) {
   const size = fit(ctx, big, FULL, H * 0.5);
   const under = Math.min(150, fit(ctx, small, FULL * 0.9));
@@ -568,6 +595,11 @@ export function paintFrame(ctx, shown, style, photos, imageOf) {
     const text = (months && shown.card) || title;
     if (shown.size) POSTERS[shown.size](ctx, text, front, shown.t); else drawTitle(ctx, text, front);
   }
+  const m = MONTHS.indexOf(shown.month);
+  const look = { ink, paper: color, dots: [1, 3, 6].map((i) => colorFor(style, MONTHS[(m + i) % 12])).map((c) => (c === color ? ink : c)) };
+  if (shown.page >= 0) calendar.page(ctx, m, shown.page, look);
+  if (shown.half) calendar.half(ctx, m, shown.day, shown.half, look);
+  if (shown.backdrop) calendar.backdrop(ctx, m, shown.day, look);
   // In some bursts the month is a headline the photos sit on.
   const headline = months && shown.label && shown.headline;
   if (headline) {
@@ -595,5 +627,5 @@ export function paintFrame(ctx, shown, style, photos, imageOf) {
     ctx.globalAlpha = 1;
   }
 
-  if (months && shown.label && !headline) drawMonth(ctx, shown.label, color, ink);
+  if (months && shown.label && !headline && !shown.half) drawMonth(ctx, shown.label, color, ink);
 }

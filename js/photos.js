@@ -80,7 +80,8 @@ const savedAt = (file) => (Date.now() - file.lastModified > DAY ? file.lastModif
 const PREVIEW = 720;
 
 export async function readPhoto(file) {
-  const taken = await takenAt(file) ?? namedAt(file.name) ?? savedAt(file);
+  const sure = await takenAt(file) ?? namedAt(file.name);
+  const taken = sure ?? savedAt(file);
   const { image, w, h } = await decode(file, (iw, ih) => PREVIEW / Math.max(iw, ih));
   return {
     file,
@@ -89,12 +90,14 @@ export async function readPhoto(file) {
     h,
     view: newView(),
     date: taken ?? file.lastModified,
+    day: sure ? new Date(sure).getDate() : 0, // only marked when it is certain
     label: taken ? MONTHS[new Date(taken).getMonth()] : '',
   };
 }
 
 /** Puts a photo in a month by hand, keeping "por fecha" in agreement. */
 export function setMonth(photo, month) {
+  if (photo.label !== MONTHS[month]) photo.day = 0;
   const d = new Date(photo.date);
   d.setMonth(month, Math.min(d.getDate(), 28));
   if (!photo.label) d.setFullYear(2026);
