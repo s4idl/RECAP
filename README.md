@@ -22,6 +22,7 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | --- | --- |
 | `js/film.js` | la película: escenas, tiempos y qué se dibuja en cada cuadro |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
+| `js/picker.js` | la subida guiada: cuántas van, cuántas faltan y qué meses están vacíos |
 | `js/editor.js` | el modal para acomodar, recortar y ordenar |
 | `js/export.js` | dibuja cuadro por cuadro y codifica el MP4 |
 | `js/app.js` | la interfaz |
@@ -35,4 +36,4 @@ Colores: `COLORS` en `js/app.js`. Calidad: `BITRATE` en `js/export.js`.
 ## créditos
 
 - [mp4-muxer](https://github.com/Vanilagy/mp4-muxer) 5.2.2, MIT
-- TeX Gyre Heros Bold, clon libre de Helvetica, GUST Font License
+- Recap Black: TeX Gyre Heros Bold (clon libre de Helvetica) engrosada, GUST Font License

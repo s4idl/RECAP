@@ -1,7 +1,7 @@
 @font-face {
-  font-family: "Heros";
-  src: url("../fonts/heros-bold.woff2") format("woff2");
-  font-weight: 700 900;
+  font-family: "Recap Black";
+  src: url("../fonts/recap-black.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: block;
 }
 
@@ -20,7 +20,7 @@ html, body { height: 100%; }
 body {
   background: var(--room);
   color: var(--ink);
-  font: 700 17px/1.2 "Heros", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font: 900 17px/1.2 "Recap Black", "Helvetica Neue", Helvetica, Arial, sans-serif;
   letter-spacing: -0.02em;
   overflow: hidden;
   overscroll-behavior: none;
@@ -110,7 +110,7 @@ canvas#film {
 .strip > * { flex: none; width: 42px; height: 56px; }
 .strip button canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
 .strip button[aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: 0; }
-.strip label {
+.strip .add {
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--ink) 16%, transparent);
@@ -208,12 +208,11 @@ footer { padding: 6px 16px 0; text-align: center; }
 }
 .cta:active { transform: scale(.985); }
 .cta:focus-within, .cta:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
-#files { position: absolute; width: 1px; height: 1px; opacity: 0; }
 #note { min-height: 17px; margin-top: 9px; font-size: 14px; opacity: .8; }
 
 /* ---------- arrange photos ---------- */
 
-#editor {
+#editor, #picker {
   width: min(436px, calc(100vw - 24px));
   height: min(680px, calc(100dvh - 24px));
   max-width: none;
@@ -226,10 +225,52 @@ footer { padding: 6px 16px 0; text-align: center; }
   color: var(--ink);
   overflow: hidden;
 }
-#editor[open] { display: flex; flex-direction: column; gap: 6px; animation: up .22s cubic-bezier(.2, .9, .3, 1); }
-#editor::backdrop { background: rgba(0, 0, 0, .55); }
-#editor header { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 4px 20px; }
-#done { height: 44px; padding: 0 20px; border-radius: 99px; background: var(--ink); color: var(--paper); }
+#editor[open], #picker[open] { display: flex; flex-direction: column; gap: 6px; animation: up .22s cubic-bezier(.2, .9, .3, 1); }
+#editor::backdrop, #picker::backdrop { background: rgba(0, 0, 0, .55); }
+#editor header, #picker header { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 4px 20px; }
+#done, #picker-close { height: 44px; padding: 0 20px; border-radius: 99px; background: var(--ink); color: var(--paper); }
+/* ---------- your year: choosing photos ---------- */
+
+#picker { padding-left: 16px; padding-right: 16px; }
+#picker[open] { gap: 10px; }
+#picker header { padding: 0 0 0 2px; }
+#picker h2 { font-size: 24px; }
+#picker-close { background: none; color: inherit; padding: 0 4px; opacity: .72; }
+.count { display: flex; align-items: baseline; gap: 10px; line-height: .8; padding: 6px 0 8px; }
+.count output { font-size: clamp(84px, 31vw, 136px); letter-spacing: -.05em; margin-left: -.03em; }
+.count span { font-size: 18px; line-height: 1.15; white-space: pre; margin-left: .3em; }
+#picker .row { padding: 0; }
+.year { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 4px; }
+.year button {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 7px 8px;
+  text-align: left;
+  font-size: 20px;
+  line-height: 1;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.year button > * { position: relative; }
+.year canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.year .full { color: #fff; }
+.year .full::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, .34); }
+.year .full > span { z-index: 1; }
+.year .n { font-size: 15px; opacity: .8; }
+.year .enough .n { opacity: 1; padding: 3px 7px; margin: 0 0 -2px -3px; border-radius: 99px; background: #fff; color: #111; }
+#hint { font-size: 15px; min-height: 36px; display: grid; place-items: center; text-align: center; }
+#picker .cta { flex: none; }
+#picker.reading button { pointer-events: none; }
+@media (max-height: 640px) {
+  #picker[open] { gap: 6px; }
+  .count output { font-size: 72px; }
+  .year button { font-size: 16px; padding: 4px 6px; }
+  .year .n { font-size: 13px; }
+}
+
 #which { flex: 1; }
 #month {
   height: 44px;

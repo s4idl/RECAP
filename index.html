@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>recap26</title>
-<meta name="claude:search" content="Generador de videos recap del año: subes tus fotos y se arma un video vertical 9:16 para historia de Instagram, con ráfagas de fotos, cuadrículas, carrete, túnel, indicador de meses y mosaico final sobre un color plano. Se acomoda y recorta cada foto, se elige color, duración y título, y se exporta en MP4. Minimalista, letra tipo Helvetica en minúsculas.">
+<meta name="claude:search" content="Generador de videos recap del año: subes tus fotos y se arma un video vertical 9:16 para historia de Instagram, con ráfagas de fotos, cuadrículas, carrete, túnel, indicador de meses y mosaico final sobre un color plano. Se suben por mes, se acomoda y recorta cada foto, se elige color, duración y título, y se exporta en MP4. Minimalista, letra tipo Helvetica en minúsculas.">
 <meta name="description" content="sube tus fotos, sale tu año. video 9:16 listo para tu historia.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7e170e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Crect width='9' height='9' rx='2' fill='%237e170e'/%3E%3Crect x='3' y='2' width='3' height='5' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="preload" href="fonts/heros-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/recap-black.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="empty">
@@ -63,6 +63,7 @@
       <input type="text" id="title" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="título">
       <div class="row">
         <button type="button" id="months">meses</button>
+        <button type="button" id="numbers">tu año en números</button>
       </div>
     </div>
 
@@ -76,14 +77,33 @@
   </section>
 
   <footer>
-    <label id="pick" class="cta">
-      <input type="file" id="files" accept="image/*" multiple>
-      <span id="pick-text">sube tus fotos</span>
-    </label>
+    <button type="button" id="pick" class="cta">sube tus fotos</button>
     <button type="button" id="export" class="cta"><i id="fill"></i><span id="export-text">exportar</span></button>
     <p id="note" role="status">no salen de tu celular</p>
   </footer>
 </main>
+
+<input type="file" id="files" accept="image/*" multiple hidden>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <header>
+    <h2 id="picker-title">tu año</h2>
+    <button type="button" id="picker-close">cerrar</button>
+  </header>
+  <p class="count"><output id="count">0</output><span id="goal"></span></p>
+  <div class="row lengths" id="goals">
+    <button type="button" data-length="15">50 <small>15 s</small></button>
+    <button type="button" data-length="30">100 <small>30 s</small></button>
+    <button type="button" data-length="60">200 <small>60 s</small></button>
+  </div>
+  <div id="year" class="year"></div>
+  <p id="hint" role="status"></p>
+  <button type="button" id="choose" class="cta">elegir fotos</button>
+  <div class="row" id="after" hidden>
+    <button type="button" id="more">+ agregar</button>
+    <button type="button" id="arrange">acomodar</button>
+  </div>
+</dialog>
 
 <dialog id="editor" aria-label="acomoda tus fotos">
   <header>

@@ -1,11 +1,12 @@
 import { FPS, W, buildFilm, frameAt, inkFor, loadFont, newView, pace, paintFrame, region } from './film.js';
-import { readPhoto } from './photos.js';
+import { MONTHS, readPhoto, setMonth } from './photos.js';
 import { setupEditor } from './editor.js';
+import { setupPicker } from './picker.js';
 import { exportFilm } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#7e170e', '#111111', '#1f35d6', '#0f4a34', '#e8542a', '#f3b7c6', '#efece4'];
-const KEY = 'recap26.v3';
+const KEY = 'recap26.v4';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const style = {
@@ -16,6 +17,7 @@ const style = {
   effects: true, // grids, strips, tunnels; off = only the shutter
   layout: 'centro',
   months: true,
+  numbers: true, // "tu año en números" before the ending
 };
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
@@ -25,6 +27,7 @@ try {
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(style)); } catch { /* ok */ } };
 
 let photos = [];
+let sorted = true; // until someone reorders by hand
 let film;
 let frame = 0;
 let playing = !calm;
@@ -58,7 +61,24 @@ function makeBlanks() {
   });
 }
 
+/** Your year in numbers, from the photos themselves. */
+function stats() {
+  if (!style.numbers || photos.length < 8) return [];
+  const perMonth = new Map();
+  for (const p of photos) if (p.label) perMonth.set(p.label, (perMonth.get(p.label) || 0) + 1);
+  const cards = [{ big: String(photos.length), small: 'fotos' }];
+  if (perMonth.size > 1) {
+    const [[top, n], [, second]] = [...perMonth].sort((x, y) => y[1] - x[1]);
+    cards.push({ big: String(perMonth.size), small: 'meses', invert: true });
+    // Only when a month clearly stands out; with an even year there is nothing to say.
+    const dated = [...perMonth.values()].reduce((s, x) => s + x, 0);
+    if (n > second && n >= (1.5 * dated) / perMonth.size) cards.push({ big: top, small: 'fue tu mes' });
+  }
+  return cards;
+}
+
 const options = () => ({
+  stats: stats(),
   count: photos.length, length: style.length, seconds: style.seconds, effects: style.effects,
 });
 const currentPace = () => pace(options());
@@ -80,7 +100,7 @@ let before = 0;
 function loop(now) {
   const dt = Math.min(100, now - before);
   before = now;
-  if (playing && !exporting && !editor.open) {
+  if (playing && !exporting && !editor.open && !picker.open) {
     frame = (frame + (dt * FPS) / 1000) % film.total;
     paint();
   }
@@ -148,6 +168,7 @@ function update() {
   const dated = photos.some((p) => p.label);
   press($('months'), style.months && dated);
   $('months').disabled = !dated;
+  press($('numbers'), style.numbers);
   $('months').textContent = dated ? 'meses' : 'fotos sin fecha';
 
   result = null;
@@ -169,9 +190,12 @@ function drawThumb(canvas, p) {
 }
 
 function renderStrip() {
-  const add = document.createElement('label');
-  add.htmlFor = 'files';
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'add';
   add.textContent = '+';
+  add.setAttribute('aria-label', 'agregar fotos');
+  add.onclick = () => picker.show();
   photos.forEach((p, i) => {
     if (!p.thumb) {
       p.thumb = document.createElement('button');
@@ -196,7 +220,17 @@ const editor = setupEditor({
   layout: () => style.layout,
   drawThumb,
   onChange(p) { if (p.thumb) drawThumb(p.thumb.firstChild, p); },
+  onMove() { sorted = false; },
   onClose: refresh,
+});
+
+const picker = setupPicker({
+  photos: () => photos,
+  length: () => style.length,
+  setLength(n) { style.length = n; update(); },
+  drawThumb,
+  onFiles: addFiles,
+  arrange: () => editor.show(photos[0]),
 });
 
 function openTab(name) {
@@ -212,31 +246,35 @@ function openTab(name) {
 
 const byDate = (list) => list.sort((a, b) => a.date - b.date);
 
-async function addFiles(list) {
+/** @param month index to file them under, when they were added from a month */
+async function addFiles(list, month = -1) {
   const files = [...list].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name));
   if (!files.length || reading || exporting) return;
   reading = true;
-  const first = !photos.length;
   const added = [];
   let bad = 0;
   document.body.classList.add('busy');
+  picker.show();
+  picker.reading(added, 0, files.length);
   for (const [i, file] of files.entries()) {
-    const text = `${i + 1} de ${files.length}`;
-    if (first) $('pick-text').textContent = text; else note(text);
-    try { added.push(await readPhoto(file)); } catch { bad++; }
+    try {
+      const p = await readPhoto(file);
+      if (month >= 0 && p.label !== MONTHS[month]) setMonth(p, month);
+      added.push(p);
+    } catch { bad++; }
+    picker.reading(added, i + 1, files.length);
   }
   reading = false;
   document.body.classList.remove('busy');
-  $('pick-text').textContent = 'sube tus fotos';
   if (added.length) {
     byDate(added);
     photos.push(...added);
+    if (sorted) byDate(photos);
     setPlaying(!calm);
-    if (first) openTab('fotos');
+    openTab('fotos');
     refresh();
-    editor.show(added[0]);
   }
-  if (bad) note(`${bad} ${bad === 1 ? 'foto no se pudo' : 'fotos no se pudieron'} abrir. prueba en jpg`);
+  picker.done(bad);
 }
 
 // ---------- video out ----------
@@ -334,13 +372,14 @@ $('swatches').append(custom);
 $('custom').value = style.color;
 $('custom').oninput = (e) => { style.color = e.target.value; update(); };
 
-$('files').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
+$('pick').onclick = () => picker.show();
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
 
 $('play').onclick = () => setPlaying(!playing);
-$('by-date').onclick = () => { byDate(photos); refresh(); };
+$('by-date').onclick = () => { sorted = true; byDate(photos); refresh(); };
 $('shuffle').onclick = () => {
+  sorted = false;
   for (let i = photos.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [photos[i], photos[j]] = [photos[j], photos[i]];
@@ -350,6 +389,7 @@ $('shuffle').onclick = () => {
 $('clear').onclick = () => {
   photos.forEach((p) => p.image.close());
   photos = [];
+  sorted = true;
   setPlaying(!calm);
   refresh();
 };
@@ -362,9 +402,11 @@ const step = (by) => {
 $('slower').onclick = () => step(-1);
 $('faster').onclick = () => step(1);
 $('effects').onclick = () => { style.effects = !style.effects; update(); };
-document.querySelectorAll('[data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
+document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };
+
+$('numbers').onclick = () => { style.numbers = !style.numbers; update(); };
 
 $('title').value = style.title;
 $('title').oninput = (e) => { style.title = e.target.value; frame = 0; update(); };

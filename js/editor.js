@@ -1,13 +1,13 @@
 // The sheet where photos are arranged: crop, zoom, order, remove.
 // Opens by itself after adding photos; "listo" is always one tap away.
 
-import { MONTHS, decode } from './photos.js';
+import { MONTHS, decode, setMonth } from './photos.js';
 import { H, SHAPES, W, region } from './film.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_ZOOM = 4;
 
-export function setupEditor({ photos, layout, drawThumb, onChange, onClose }) {
+export function setupEditor({ photos, layout, drawThumb, onChange, onMove, onClose }) {
   const sheet = $('editor');
   const canvas = $('crop');
   const ctx = canvas.getContext('2d');
@@ -163,18 +163,15 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onClose }) {
 
   $('month').append(...['', ...MONTHS].map((m) => new Option(m || 'sin mes', m)));
   $('month').onchange = (e) => {
-    photo.label = e.target.value;
-    if (!photo.label) return;
-    // Keep "por fecha" in agreement with what was picked.
-    const d = new Date(photo.date);
-    d.setMonth(MONTHS.indexOf(photo.label), Math.min(d.getDate(), 28));
-    photo.date = d.getTime();
+    if (e.target.value) setMonth(photo, MONTHS.indexOf(e.target.value));
+    else photo.label = '';
   };
 
   function move(by) {
     const list = photos();
     const i = list.indexOf(photo);
     [list[i], list[i + by]] = [list[i + by], list[i]];
+    onMove();
     renderStrip();
     render();
     strip.get(photo).scrollIntoView({ block: 'nearest', inline: 'center' });

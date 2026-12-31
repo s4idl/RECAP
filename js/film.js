@@ -6,16 +6,17 @@ export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
 
-const INTRO = 24; // title
-const OUTRO = 40; // title
-const BLINK = 4; // a card with the month (or the title), between scenes
+const INTRO = 32; // title: small, full width, then only the year
+const OUTRO = 46; // title: small, then full width
+const BLINK = 7; // giant card with the month (or the title), between scenes
+const STAT = 15; // each "your year in numbers" card
 const FINALE = { fill: 26, hold: 16, empty: 14 }; // mosaic of the whole year
 const GAP = 12; // between photos in grids
 const TITLE_SIZE = 122;
-const TRACKING = -0.024;
-const FONT = '"Heros", "Helvetica Neue", Helvetica, Arial, sans-serif';
+const TRACKING = -0.03;
+const FONT = '"Recap Black", "Helvetica Neue", Helvetica, Arial, sans-serif';
 
-export const loadFont = () => document.fonts.load(`700 100px "Heros"`, 'recap26');
+export const loadFont = () => document.fonts.load(`900 100px "Recap Black"`, 'recap26');
 
 // ---------- framing ----------
 
@@ -108,7 +109,7 @@ const SCENES = {
       const id = s.ids[i];
       const [w, h] = boxFor(layout, s.first + i, photos[id]);
       const z = land(t - s.cuts[i]);
-      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], label: photos[id].label };
+      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], label: photos[id].label, headline: s.v % 2 === 1 && h <= 1200 ? (H - h) / 2 : 0 };
     },
   },
 
@@ -258,12 +259,12 @@ const SCENES = {
 // Running order. Every other scene is a burst, so the shutter stays the spine.
 const SCRIPT = [
   ['rafaga', 7], ['cuadricula', 9, 3], ['blink'],
-  ['rafaga', 5], ['carrete', 7],
-  ['rafaga', 4], ['bandas', 3], ['blink'],
-  ['rafaga', 6], ['cascada', 6],
+  ['rafaga', 5], ['carrete', 7], ['blink'],
+  ['rafaga', 4], ['bandas', 3],
+  ['rafaga', 6], ['cascada', 6], ['blink'],
   ['rafaga', 4], ['cuadricula', 12, 3], ['blink'],
-  ['rafaga', 5], ['tunel', 4],
-  ['rafaga', 5], ['cuadricula', 4, 2],
+  ['rafaga', 5], ['tunel', 4], ['blink'],
+  ['rafaga', 5], ['cuadricula', 4, 2], ['blink'],
 ];
 const MOSAICS = [[5, 8], [4, 6], [3, 4], [2, 3], [2, 2]];
 
@@ -296,10 +297,10 @@ const FINALE_LEN = FINALE.fill + FINALE.hold + FINALE.empty;
 const EXIT_LEN = 15;
 const MIN_UNIT = 2.5; // frames per photo; any faster and nothing is really seen
 
-function plan({ count, length, effects }, loops) {
+function plan({ count, length, effects, stats = [] }, loops) {
   const scenes = write(count, count * loops, effects);
   const mosaic = effects && finaleFor(count);
-  let room = length * FPS - INTRO - OUTRO - (mosaic ? FINALE_LEN : EXIT_LEN);
+  let room = length * FPS - INTRO - OUTRO - (mosaic ? FINALE_LEN : EXIT_LEN) - stats.length * STAT;
   let size = 0;
   for (const s of scenes) {
     if (s.type === 'blink') room -= BLINK;
@@ -341,15 +342,18 @@ export function buildFilm(opts) {
     add(s, SCENES[s.type].size(s.n) * unit);
     SCENES[s.type].prepare?.(s);
   }
+  const last = next;
+  if (!mosaic) add({ type: 'salida', v: 0, first: last - 1, ids: [(last - 1) % count] }, EXIT_LEN);
+  for (const stat of count < 2 ? [] : opts.stats || []) add({ type: 'dato', ...stat }, STAT);
   if (mosaic) {
     const [cols, rows] = mosaic;
     const n = cols * rows;
     add({ type: 'mosaico', cols, v: 0, ids: Array.from({ length: n }, (_, i) => Math.floor((i * count) / n)) }, FINALE_LEN);
-  } else {
-    add({ type: 'salida', v: 0, first: next - 1, ids: [(next - 1) % count] }, EXIT_LEN);
   }
   return { scenes: list, total: Math.round(ideal) + OUTRO };
 }
+
+const CARDS = ['ancho', 'pila', 'vertical'];
 
 /**
  * What is on screen. `steps` holds one list of layers, or several slices of
@@ -358,10 +362,16 @@ export function buildFilm(opts) {
 export function frameAt(film, frame, layout, photos, slices = 14) {
   const at = film.scenes.findIndex((x) => frame >= x.start && frame < x.start + x.len);
   const s = film.scenes[at];
-  if (!s) return { steps: [], title: true };
+  if (!s) {
+    // Opening and closing titles go from small to huge in hard cuts.
+    const t = frame < INTRO ? frame : frame - (film.total - OUTRO);
+    const size = frame < INTRO ? (t < 13 ? '' : t < 23 ? 'ancho' : 'final') : t < 18 ? '' : 'ancho';
+    return { steps: [], title: true, size };
+  }
+  if (s.type === 'dato') return { steps: [], big: s.big, small: s.small, invert: s.invert };
   if (s.type === 'blink') {
     const next = film.scenes[at + 1]?.ids?.[0];
-    return { steps: [], title: true, card: photos[next]?.label, invert: s.v % 2 === 0 };
+    return { steps: [], title: true, card: photos[next]?.label, invert: s.v % 2 === 0, size: CARDS[s.v % CARDS.length], t: frame - s.start };
   }
   const { layers } = SCENES[s.type];
   const t = frame - s.start;
@@ -373,7 +383,7 @@ export function frameAt(film, frame, layout, photos, slices = 14) {
   // In scenes with many photos the month follows along with them.
   const label = s.type === 'mosaico' ? ''
     : now.label ?? photos[s.ids[Math.min(s.ids.length - 1, Math.floor((t / s.len) * s.ids.length))]].label;
-  return { steps, title: now.title, label };
+  return { steps, title: now.title, label, headline: now.headline };
 }
 
 // ---------- colour ----------
@@ -390,7 +400,7 @@ export function inkFor(hex) {
 // ---------- drawing ----------
 
 function drawText(ctx, text, x, y, size, color) {
-  ctx.font = `700 ${size}px ${FONT}`;
+  ctx.font = `900 ${size}px ${FONT}`;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   const chars = Array.from(text);
@@ -398,21 +408,66 @@ function drawText(ctx, text, x, y, size, color) {
   const widths = chars.map((c) => ctx.measureText(c).width + track);
   let cx = x - (widths.reduce((a, b) => a + b, 0) - track) / 2;
   ctx.fillStyle = color;
-  ctx.strokeStyle = color;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = size * 0.014; // nudges the bold cut towards black
   chars.forEach((c, i) => {
     ctx.fillText(c, cx, y);
-    ctx.strokeText(c, cx, y);
     cx += widths[i];
   });
 }
 
+/** Font size at which the text is `width` wide, but no taller than `height`. */
+function fit(ctx, text, width, height = Infinity) {
+  ctx.font = `900 100px ${FONT}`;
+  const chars = Array.from(text);
+  const w = chars.reduce((sum, c) => sum + ctx.measureText(c).width + 100 * TRACKING, 0);
+  return Math.min((width / Math.max(1, w)) * 100, height / 0.95);
+}
+
+const FULL = W - 56;
+const MID = 0.36; // half the height of the letters, to centre on them
+
 function drawTitle(ctx, title, ink) {
-  ctx.font = `700 ${TITLE_SIZE}px ${FONT}`;
-  const width = ctx.measureText(title).width * 0.95;
-  const size = Math.min(TITLE_SIZE, (TITLE_SIZE * 900) / Math.max(1, width));
-  drawText(ctx, title, W / 2, H / 2 + size * 0.36, size, ink);
+  const size = Math.min(TITLE_SIZE, fit(ctx, title, 900));
+  drawText(ctx, title, W / 2, H / 2 + size * MID, size, ink);
+}
+
+// The same word, huge. Always set normally, never stretched.
+const POSTERS = {
+  ancho(ctx, text, ink) {
+    const size = fit(ctx, text, FULL, H * 0.7);
+    drawText(ctx, text, W / 2, H / 2 + size * MID, size, ink);
+  },
+  // Only the year, when the title ends in digits.
+  final(ctx, text, ink) {
+    const year = text.match(/\d{1,4}$/)?.[0];
+    if (year) POSTERS.ancho(ctx, year, ink); else POSTERS.vertical(ctx, text, ink);
+  },
+  // Stacked from edge to edge, one more row per frame.
+  pila(ctx, text, ink, t = 99) {
+    const size = fit(ctx, text, FULL, H / 3);
+    const pitch = size * 0.86;
+    const rows = Math.max(1, Math.floor((H - 40) / pitch));
+    const top = (H - rows * pitch) / 2;
+    const shown = Math.ceil((rows * (t + 2)) / 5);
+    for (let i = 0; i < Math.min(rows, shown); i++) {
+      drawText(ctx, text, W / 2, top + pitch * i + pitch * 0.5 + size * MID * 0.86, size, ink);
+    }
+  },
+  vertical(ctx, text, ink) {
+    const size = fit(ctx, text, H - 80, W * 0.98);
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(-Math.PI / 2);
+    drawText(ctx, text, 0, size * 0.3, size, ink);
+    ctx.restore();
+  },
+};
+
+function drawStat(ctx, big, small, ink) {
+  const size = fit(ctx, big, FULL, H * 0.5);
+  const under = Math.min(150, fit(ctx, small, FULL * 0.9));
+  const y = H / 2 + size * MID - under * 0.4;
+  drawText(ctx, big, W / 2, y, size, ink);
+  drawText(ctx, small, W / 2, y + Math.max(size * 0.12, 30) + under * 0.95, under, ink);
 }
 
 // Month indicator. The pill is the background colour, so over the plain ground
@@ -420,7 +475,7 @@ function drawTitle(ctx, title, ink) {
 function drawMonth(ctx, label, color, ink) {
   const size = 66;
   const y = 1622;
-  ctx.font = `700 ${size}px ${FONT}`;
+  ctx.font = `900 ${size}px ${FONT}`;
   const w = ctx.measureText(label).width * 0.96 + 72;
   const h = 104;
   ctx.fillStyle = color;
@@ -457,7 +512,18 @@ export function paintFrame(ctx, shown, style, photos, imageOf) {
   ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = back;
   ctx.fillRect(0, 0, W, H);
-  if (shown.title) drawTitle(ctx, (months && shown.card) || title, shown.invert ? color : ink);
+  const front = shown.invert ? color : ink;
+  if (shown.big) drawStat(ctx, shown.big, shown.small, front);
+  if (shown.title) {
+    const text = (months && shown.card) || title;
+    if (shown.size) POSTERS[shown.size](ctx, text, front, shown.t); else drawTitle(ctx, text, front);
+  }
+  // In some bursts the month is a headline the photos sit on.
+  const headline = months && shown.label && shown.headline;
+  if (headline) {
+    const size = fit(ctx, shown.label, FULL, 520);
+    drawText(ctx, shown.label, W / 2, shown.headline + size * 0.08, size, ink);
+  }
 
   const { steps } = shown;
   if (steps.length === 1) {
@@ -479,5 +545,5 @@ export function paintFrame(ctx, shown, style, photos, imageOf) {
     ctx.globalAlpha = 1;
   }
 
-  if (months && shown.label) drawMonth(ctx, shown.label, color, ink);
+  if (months && shown.label && !headline) drawMonth(ctx, shown.label, color, ink);
 }

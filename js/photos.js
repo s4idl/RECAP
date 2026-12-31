@@ -95,3 +95,12 @@ export async function readPhoto(file) {
     label: taken ? MONTHS[new Date(taken).getMonth()] : '',
   };
 }
+
+/** Puts a photo in a month by hand, keeping "por fecha" in agreement. */
+export function setMonth(photo, month) {
+  const d = new Date(photo.date);
+  d.setMonth(month, Math.min(d.getDate(), 28));
+  if (!photo.label) d.setFullYear(2026);
+  photo.date = d.getTime();
+  photo.label = MONTHS[month];
+}
