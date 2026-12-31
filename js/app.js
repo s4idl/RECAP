@@ -47,17 +47,19 @@ const BLANKS = [[3, 4], [4, 3], [1, 1], [9, 16], [4, 5], [3, 2], [2, 3], [16, 9]
 let blanks = [];
 function makeBlanks() {
   const ink = inkFor(style.color);
-  blanks = BLANKS.map(([w, h], i) => {
+  // Two per month, so the demo walks through the year like the real thing.
+  blanks = Array.from({ length: 24 }, (_, i) => {
+    const [w, h] = BLANKS[i % BLANKS.length];
     const image = document.createElement('canvas');
     image.width = w * 20;
     image.height = h * 20;
     const c = image.getContext('2d');
     c.fillStyle = style.color;
     c.fillRect(0, 0, image.width, image.height);
-    c.globalAlpha = [0.14, 0.9, 0.3, 0.2, 0.6, 0.1, 0.42, 0.24][i];
+    c.globalAlpha = [0.14, 0.9, 0.3, 0.2, 0.6, 0.1, 0.42, 0.24][(i * 3) % 8];
     c.fillStyle = ink;
     c.fillRect(0, 0, image.width, image.height);
-    return { image, w, h, label: '', view: newView() };
+    return { image, w, h, label: MONTHS[i >> 1], view: newView() };
   });
 }
 
@@ -90,7 +92,7 @@ function rebuild() {
 
 function paint() {
   const source = photos.length ? photos : blanks;
-  const look = photos.length ? style : { ...style, title: 'recap26', layout: 'centro' };
+  const look = photos.length ? style : { ...style, title: 'recap26', layout: 'centro', months: true };
   const shown = frameAt(film, Math.floor(frame), look.layout, source, 3);
   paintFrame(ctx, shown, look, source, (id) => source[id].image);
   $('bar').style.transform = `scaleX(${frame / film.total})`;
