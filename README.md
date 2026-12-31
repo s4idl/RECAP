@@ -20,14 +20,17 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 
 | archivo | qué hace |
 | --- | --- |
-| `js/film.js` | la película: tiempos, encuadres y qué se dibuja en cada cuadro |
+| `js/film.js` | la película: escenas, tiempos y qué se dibuja en cada cuadro |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
 | `js/editor.js` | el modal para acomodar, recortar y ordenar |
 | `js/export.js` | dibuja cuadro por cuadro y codifica el MP4 |
 | `js/app.js` | la interfaz |
 
-La duración es fija (15, 30 o 60 s) y todas las fotos salen el mismo número de veces.
-Colores: `COLORS` en `js/app.js`. Duración de intro, destellos y cierre: constantes al inicio de `js/film.js`.
+La duración es fija (15, 30 o 60 s). El orden de las escenas está en `SCRIPT` (`js/film.js`):
+ráfaga, cuadrícula, carrete, bandas, cascada, túnel y el mosaico final. Con pocas fotos se dan varias
+vueltas; con "efectos" apagado queda solo la ráfaga.
+
+Colores: `COLORS` en `js/app.js`. Calidad: `BITRATE` en `js/export.js`.
 
 ## créditos
 

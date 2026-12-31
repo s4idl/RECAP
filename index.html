@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>recap26</title>
-<meta name="claude:search" content="Generador de videos recap del año: subes tus fotos y se arma un video vertical 9:16 para historia de Instagram, con las fotos pasando a velocidad de obturador sobre un fondo de color plano. Se elige color, velocidad, tamaño y título, y se exporta en MP4. Minimalista, letra tipo Helvetica en minúsculas.">
+<meta name="claude:search" content="Generador de videos recap del año: subes tus fotos y se arma un video vertical 9:16 para historia de Instagram, con ráfagas de fotos, cuadrículas, carrete, túnel, indicador de meses y mosaico final sobre un color plano. Se acomoda y recorta cada foto, se elige color, duración y título, y se exporta en MP4. Minimalista, letra tipo Helvetica en minúsculas.">
 <meta name="description" content="sube tus fotos, sale tu año. video 9:16 listo para tu historia.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7e170e">
@@ -44,7 +44,7 @@
         <button type="button" data-length="60">60 s <small>~200 fotos</small></button>
       </div>
       <div class="row">
-        <button type="button" id="ease">frenético</button>
+        <button type="button" id="effects">efectos</button>
         <button type="button" id="slower" aria-label="más lento">−</button>
         <output id="speed" aria-live="polite"></output>
         <button type="button" id="faster" aria-label="más rápido">+</button>
@@ -62,7 +62,7 @@
     <div class="panel" id="panel-texto" role="tabpanel" aria-labelledby="tab-texto" hidden>
       <input type="text" id="title" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="título">
       <div class="row">
-        <button type="button" id="months">mes de cada foto</button>
+        <button type="button" id="months">meses</button>
       </div>
     </div>
 
@@ -88,6 +88,7 @@
 <dialog id="editor" aria-label="acomoda tus fotos">
   <header>
     <span id="which" role="status"></span>
+    <select id="month" aria-label="mes de esta foto"></select>
     <button type="button" id="done">listo</button>
   </header>
   <canvas id="crop" role="img" aria-label="arrastra para mover la foto, pellizca para acercar"></canvas>

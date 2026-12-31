@@ -3,7 +3,7 @@
 
 import { newView } from './film.js';
 
-const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
   'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 // Decoding goes through <img> because it applies EXIF rotation in every browser.
@@ -70,10 +70,20 @@ function exifDate(v, tiff) {
   return new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
 }
 
+// Chat apps strip EXIF but usually leave the date in the name: IMG-20260314-WA0001.
+function namedAt(name) {
+  const m = name.match(/(?<!\d)(20\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)/);
+  return m ? new Date(+m[1], m[2] - 1, +m[3], 12).getTime() : null;
+}
+
+// The file's own date is a fair guess, unless it was only just written.
+const DAY = 86_400_000;
+const savedAt = (file) => (Date.now() - file.lastModified > DAY ? file.lastModified : null);
+
 const PREVIEW = 720;
 
 export async function readPhoto(file) {
-  const taken = await takenAt(file);
+  const taken = await takenAt(file) ?? namedAt(file.name) ?? savedAt(file);
   const { image, w, h } = await decode(file, (iw, ih) => PREVIEW / Math.max(iw, ih));
   return {
     file,

@@ -1,8 +1,8 @@
 // The sheet where photos are arranged: crop, zoom, order, remove.
 // Opens by itself after adding photos; "listo" is always one tap away.
 
-import { decode } from './photos.js';
-import { SHAPES, region } from './film.js';
+import { MONTHS, decode } from './photos.js';
+import { H, SHAPES, W, region } from './film.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_ZOOM = 4;
@@ -16,7 +16,7 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onClose }) {
   let strip = new Map();
 
   // With full-bleed photos the shape is always the story's.
-  const forced = () => layout() === 'completa';
+  const forced = () => (layout() === 'completa' ? W / H : 0);
 
   // ---------- drawing ----------
 
@@ -53,7 +53,8 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onClose }) {
     const i = list.indexOf(photo);
     $('which').textContent = `${i + 1} de ${list.length}`;
     $('zoom').value = photo.view.zoom;
-    $('shapes').hidden = forced();
+    $('month').value = photo.label;
+    $('shapes').hidden = !!forced();
     for (const b of $('shapes').children) b.setAttribute('aria-pressed', b.dataset.shape === photo.view.shape);
     $('move-left').disabled = i === 0;
     $('move-right').disabled = i === list.length - 1;
@@ -159,6 +160,16 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onClose }) {
   for (const b of $('shapes').children) {
     b.onclick = () => { if (b.dataset.shape in SHAPES) { change({ shape: b.dataset.shape }); commit(); } };
   }
+
+  $('month').append(...['', ...MONTHS].map((m) => new Option(m || 'sin mes', m)));
+  $('month').onchange = (e) => {
+    photo.label = e.target.value;
+    if (!photo.label) return;
+    // Keep "por fecha" in agreement with what was picked.
+    const d = new Date(photo.date);
+    d.setMonth(MONTHS.indexOf(photo.label), Math.min(d.getDate(), 28));
+    photo.date = d.getTime();
+  };
 
   function move(by) {
     const list = photos();

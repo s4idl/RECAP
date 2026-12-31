@@ -230,6 +230,24 @@ footer { padding: 6px 16px 0; text-align: center; }
 #editor::backdrop { background: rgba(0, 0, 0, .55); }
 #editor header { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 4px 20px; }
 #done { height: 44px; padding: 0 20px; border-radius: 99px; background: var(--ink); color: var(--paper); }
+#which { flex: 1; }
+#month {
+  height: 44px;
+  margin-right: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: center;
+  text-align-last: center;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+#month option { color: #111; background: #fff; }
 #crop { flex: 1; min-height: 0; width: 100%; touch-action: none; cursor: grab; }
 #crop:active { cursor: grabbing; }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } }

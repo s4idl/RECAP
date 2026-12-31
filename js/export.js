@@ -2,10 +2,15 @@
 // frame is ever dropped, however slow the phone is.
 
 import { Muxer, ArrayBufferTarget } from '../vendor/mp4-muxer.mjs';
-import { W, H, FPS, drawFrame, sharpScale, shotAt } from './film.js';
+import { W, H, FPS, frameAt, paintFrame, scaleFor } from './film.js';
 import { decode } from './photos.js';
 
+// Generous on purpose: Instagram compresses again, so it should start from a
+// clean picture.
+const BITRATE = 24_000_000;
+
 const CODECS = [
+  ['avc', 'avc1.64002a'],
   ['avc', 'avc1.640028'],
   ['avc', 'avc1.4d0028'],
   ['avc', 'avc1.42e028'],
@@ -20,7 +25,9 @@ async function pickCodec() {
       width: W,
       height: H,
       framerate: FPS,
-      bitrate: 12_000_000,
+      bitrate: BITRATE,
+      bitrateMode: 'variable',
+      latencyMode: 'quality',
       ...(kind === 'avc' && { avc: { format: 'avc' } }),
     };
     try {
@@ -30,28 +37,33 @@ async function pickCodec() {
   return null;
 }
 
-// Full-size photos, decoded just before they are needed and dropped after.
-function photoCache(photos, layout) {
-  const LIMIT = 8;
+// Photos at the size each scene needs, decoded from the original just before
+// they appear and dropped after. Small cells use the preview, which is enough.
+function photoCache(photos) {
+  const LIMIT = 14;
   const cache = new Map();
-  const release = (entry) => entry.then((p) => p.image.close(), () => {});
+  const release = (entry) => entry.ready.then((image) => image.close(), () => {});
   return {
-    get(i) {
-      let entry = cache.get(i);
-      if (entry) {
-        cache.delete(i);
-      } else {
-        entry = decode(photos[i].file, (w, h) => sharpScale(layout, photos[i].view, w, h))
-          .then((p) => ({ ...p, label: photos[i].label, view: photos[i].view }));
-        entry.catch(() => {}); // surfaced by whoever awaits it
+    async get(id, scale) {
+      const p = photos[id];
+      if (scale * Math.max(p.w, p.h) <= Math.max(p.image.width, p.image.height)) return p.image;
+      let entry = cache.get(id);
+      cache.delete(id);
+      if (entry && entry.scale < scale * 0.97) {
+        release(entry);
+        entry = null;
       }
-      cache.set(i, entry);
+      if (!entry) {
+        entry = { scale, ready: decode(p.file, () => scale).then((d) => d.image) };
+        entry.ready.catch(() => {}); // surfaced by whoever awaits it
+      }
+      cache.set(id, entry);
       if (cache.size > LIMIT) {
         const [oldest, old] = cache.entries().next().value;
         cache.delete(oldest);
         release(old);
       }
-      return entry;
+      return entry.ready;
     },
     clear() {
       cache.forEach(release);
@@ -60,9 +72,18 @@ function photoCache(photos, layout) {
   };
 }
 
+/** id -> largest scale needed, for everything visible in a frame. */
+function needs(shown, photos) {
+  const wanted = new Map();
+  for (const l of shown.steps.flat()) {
+    wanted.set(l.id, Math.max(wanted.get(l.id) || 0, scaleFor(l, photos[l.id])));
+  }
+  return wanted;
+}
+
 const tick = () => new Promise((r) => setTimeout(r));
 
-export async function exportFilm({ photos, timeline, style, signal, onProgress }) {
+export async function exportFilm({ photos, film, style, signal, onProgress }) {
   const picked = await pickCodec();
   if (!picked) throw new Error('unsupported');
 
@@ -83,7 +104,7 @@ export async function exportFilm({ photos, timeline, style, signal, onProgress }
     },
     error(e) { failure = e; },
   });
-  const cache = photoCache(photos, style.layout);
+  const cache = photoCache(photos);
   const stopIfNeeded = () => {
     if (failure) throw failure;
     if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
@@ -92,16 +113,13 @@ export async function exportFilm({ photos, timeline, style, signal, onProgress }
   try {
     encoder.configure(picked.config);
     const us = 1e6 / FPS;
-    for (let f = 0; f < timeline.total; f++) {
+    for (let f = 0; f < film.total; f++) {
       stopIfNeeded();
-      const shot = shotAt(timeline, f);
-      let photo = null;
-      if (shot) {
-        photo = await cache.get(shot.photo);
-        const next = timeline.shots[shot.k + 1];
-        if (next) cache.get(next.photo);
-      }
-      drawFrame(ctx, f, timeline, style, () => photo);
+      const shown = frameAt(film, f, style.layout, photos);
+      const wanted = needs(shown, photos);
+      const images = new Map();
+      for (const [id, scale] of wanted) images.set(id, await cache.get(id, scale));
+      paintFrame(ctx, shown, style, photos, (id) => images.get(id));
       const frame = new VideoFrame(canvas, { timestamp: Math.round(f * us), duration: Math.round(us) });
       encoder.encode(frame, { keyFrame: f % (FPS * 2) === 0 });
       frame.close();
@@ -110,7 +128,7 @@ export async function exportFilm({ photos, timeline, style, signal, onProgress }
         stopIfNeeded();
       }
       if (f % 3 === 0) {
-        onProgress(f / timeline.total, canvas);
+        onProgress(f / film.total, canvas);
         await tick();
       }
     }

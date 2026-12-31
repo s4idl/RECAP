@@ -1,88 +1,23 @@
-// The film: what happens on every frame. Preview and export both draw through
-// `drawFrame`, so what you see is exactly what you save.
+// The film. It is a list of scenes; for any frame, `frameAt` says which photos
+// are on screen and where, and `paintFrame` draws that. Preview and export both
+// use them, so what you see is exactly what you save.
 
 export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
 
 const INTRO = 24; // title
-const FLASH = 3; // title again, for a blink, between photos
-const SNAP = 2; // frames a photo takes to land after a cut
-const STEPS = [1, 0.7, 0.46, 0.26]; // the last photo leaves in hard steps
-const STEP_LEN = 3;
-const HOLD = 6 + STEPS.length * STEP_LEN; // extra frames on the last photo
 const OUTRO = 40; // title
+const BLINK = 4; // a card with the month (or the title), between scenes
+const FINALE = { fill: 26, hold: 16, empty: 14 }; // mosaic of the whole year
+const GAP = 12; // between photos in grids
 const TITLE_SIZE = 122;
 const TRACKING = -0.024;
 const FONT = '"Heros", "Helvetica Neue", Helvetica, Arial, sans-serif';
 
 export const loadFont = () => document.fonts.load(`700 100px "Heros"`, 'recap26');
 
-// ---------- timeline ----------
-
-// "frenetico": bursts of very short shots broken by a longer one, so the eye
-// gets something to hold on to. The average stays the same.
-const BURST = [1.8, 0.55, 0.55, 0.55, 1.5, 0.55, 0.55, 1.9, 0.55, 0.55, 0.55];
-const weight = (i, rhythm) => (rhythm === 'frenetico' ? BURST[i % BURST.length] : 1);
-
-const flashes = (n, length, rhythm) => (rhythm === 'frenetico'
-  ? Math.min(Math.floor(n / 5), Math.max(0, Math.round(length / 2.5) - 1)) : 0);
-
-// The film has a fixed length. Every photo appears the same number of times
-// ("loops"), as many as it takes to get close to the wanted time per photo.
-const budget = (n, length, rhythm) =>
-  length * FPS - INTRO - HOLD - OUTRO - flashes(n, length, rhythm) * FLASH;
-const MIN_LEN = 2; // frames; any faster and a photo is not really seen
-
-export function pace({ count, length, seconds, rhythm }) {
-  if (count < 2) return { loops: 1, max: 1, seconds: count ? 4 : 0, at: () => 4 };
-  const at = (loops) => budget(count * loops, length, rhythm) / FPS / (count * loops);
-  const max = Math.max(1, Math.floor((at(1) * FPS) / MIN_LEN));
-  const loops = Math.max(1, Math.min(max, Math.round(at(1) / seconds)));
-  return { loops, max, seconds: Math.max(MIN_LEN / FPS, at(loops)), at };
-}
-
-export function buildTimeline({ count, length, seconds, rhythm }) {
-  const p = pace({ count, length, seconds, rhythm });
-  const n = count * p.loops;
-  const blinks = flashes(n, length, rhythm);
-  const weights = Array.from({ length: n }, (_, i) => weight(i, rhythm));
-  const sum = weights.reduce((a, b) => a + b, 0);
-  const unit = (count < 2 ? p.seconds * FPS : budget(n, length, rhythm)) / (sum || 1);
-  const shots = [];
-  let ideal = INTRO;
-  let at = INTRO;
-  let blinked = 0;
-  for (let i = 0; i < n; i++) {
-    if (i && blinked < blinks && i >= ((blinked + 1) * n) / (blinks + 1)) {
-      blinked++;
-      ideal += FLASH;
-      at += FLASH; // no shot here: the title shows
-    }
-    ideal += weights[i] * unit; // rounding against the running total keeps the length exact
-    let len = Math.max(MIN_LEN, Math.round(ideal) - at);
-    if (i === n - 1) len += HOLD;
-    shots.push({ photo: i % count, start: at, len, k: i });
-    at += len;
-  }
-  return { shots, end: at, total: at + OUTRO };
-}
-
-export function shotAt(timeline, frame) {
-  const { shots } = timeline;
-  let lo = 0;
-  let hi = shots.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const s = shots[mid];
-    if (frame < s.start) hi = mid - 1;
-    else if (frame >= s.start + s.len) lo = mid + 1;
-    else return s;
-  }
-  return null;
-}
-
-// ---------- layout ----------
+// ---------- framing ----------
 
 const BOXES = {
   chica: [540, 720],
@@ -91,40 +26,354 @@ const BOXES = {
 };
 const MIX = ['centro', 'chica', 'completa', 'centro', 'grande', 'chica', 'completa', 'grande'];
 
-const modeOf = (layout, k) => (layout === 'mezcla' ? MIX[k % MIX.length] : layout);
-
 // How a photo was arranged by hand: shape of the crop, zoom, and the point of
 // the photo (0..1) that stays in the middle.
 export const SHAPES = { original: 0, vertical: 4 / 5, cuadrada: 1, historia: W / H };
 export const newView = () => ({ shape: 'original', zoom: 1, cx: 0.5, cy: 0.5 });
 
 /** Visible part of the photo, in 0..1 units, never past its edges. */
-export function region({ shape, zoom, cx, cy }, w, h, full) {
-  const aspect = full ? W / H : SHAPES[shape] || w / h;
+export function region({ shape, zoom, cx, cy }, w, h, forced) {
+  const aspect = forced || SHAPES[shape] || w / h;
   const rw = Math.min(1, (aspect * h) / w) / zoom;
   const rh = Math.min(1, w / (aspect * h)) / zoom;
   const inside = (c, r) => Math.max(0, Math.min(1 - r, c - r / 2));
   return { x: inside(cx, rw), y: inside(cy, rh), w: rw, h: rh, aspect };
 }
 
-function place(layout, k, photo) {
-  const mode = modeOf(layout, k);
-  const full = mode === 'completa';
-  const src = region(photo.view, photo.w, photo.h, full);
-  if (full) return { w: W, h: H, src };
-  const [bw, bh] = BOXES[mode];
-  const w = Math.min(bw, bh * src.aspect);
-  return { w, h: w / src.aspect, src };
+function boxFor(layout, k, photo) {
+  const mode = layout === 'mezcla' ? MIX[k % MIX.length] : layout;
+  if (mode === 'completa') return [W, H];
+  return contain(photo, ...BOXES[mode]);
+}
+function contain(photo, bw, bh) {
+  const { aspect } = region(photo.view, photo.w, photo.h);
+  const w = Math.min(bw, bh * aspect);
+  return [w, w / aspect];
 }
 
-/** Scale at which the original has to be decoded to look sharp in the film. */
-export function sharpScale(layout, view, w, h) {
-  const need = (mode) => {
-    const box = place(mode, 0, { view, w, h });
-    return box.w / (box.src.w * w);
+// ---------- motion ----------
+
+const clamp = (t) => Math.max(0, Math.min(1, t));
+const out = (t) => 1 - 2 ** (-9 * clamp(t)) * (1 - clamp(t)); // fast in, soft landing
+const inOut = (t) => ((t = clamp(t)) < 0.5 ? 8 * t ** 4 : 1 - (-2 * t + 2) ** 4 / 2);
+const lerp = (a, b, t) => a + (b - a) * t;
+const land = (t) => (t < 1 ? 1.07 : t < 2 ? 1.03 : 1); // recoil after a hard cut
+const pop = (t) => (t < 1 ? 0.86 : t < 2 ? 0.96 : 1);
+
+function shuffled(n, seed) {
+  const list = Array.from({ length: n }, (_, i) => i);
+  let s = seed * 7919 + 17;
+  for (let i = n - 1; i > 0; i--) {
+    s = (s * 1103515245 + 12345) % 2147483648;
+    const j = s % (i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function cell(i, cols, rows) {
+  const w = (W - GAP * (cols + 1)) / cols;
+  const h = (H - GAP * (rows + 1)) / rows;
+  return {
+    x: GAP + (i % cols) * (w + GAP) + w / 2,
+    y: GAP + Math.floor(i / cols) * (h + GAP) + h / 2,
+    w,
+    h,
   };
-  const s = layout === 'mezcla' ? Math.max(need('completa'), need('grande')) : need(layout);
-  return Math.min(s * 1.05, 4096 / Math.max(w, h));
+}
+
+// ---------- scenes ----------
+//
+// Each scene has `size` (length measured in average shots) and `layers(t, s)`:
+// t = frames since it started; s = { len, unit, ids, v, ... }. A layer is a
+// photo centred on x, y. `max` is the widest it gets, for choosing resolution.
+
+// Bursts of very short shots broken by a longer one, so the eye gets something
+// to hold on to.
+const BEAT = [1.8, 0.55, 0.55, 0.55, 1.5, 0.55, 0.55, 1.9, 0.55, 0.55, 0.55];
+
+const SCENES = {
+  // Shutter: photo after photo, hard cuts.
+  rafaga: {
+    size: (n) => n,
+    prepare(s) {
+      const w = s.ids.map((_, i) => BEAT[(i + s.v * 3) % BEAT.length]);
+      const sum = w.reduce((a, b) => a + b, 0);
+      let at = 0;
+      s.cuts = w.map((x) => { const c = Math.round((at / sum) * s.len); at += x; return c; });
+    },
+    layers(t, s, photos, layout) {
+      let i = s.cuts.length - 1;
+      while (i > 0 && s.cuts[i] > t) i--;
+      const id = s.ids[i];
+      const [w, h] = boxFor(layout, s.first + i, photos[id]);
+      const z = land(t - s.cuts[i]);
+      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }], label: photos[id].label };
+    },
+  },
+
+  // Grid: cells pop in scattered order, trade photos, then the camera dives into one.
+  cuadricula: {
+    size: (n) => n * 0.45 + 4.2,
+    layers(t, s) {
+      const n = s.ids.length;
+      const { cols } = s;
+      const rows = n / cols;
+      const order = shuffled(n, s.v + n);
+      const step = Math.max(1, s.unit * 0.45);
+      const full = step * n;
+      const dive = Math.max(8, s.unit * 1.5);
+      const trades = Math.max(0, Math.min(2, Math.floor((t - full) / Math.max(3, s.unit * 0.8))));
+      const hero = order[0];
+      const target = cell(hero, cols, rows);
+      const k = cols === rows ? inOut((t - (s.len - dive)) / dive) : 0;
+      const zoom = lerp(1, W / target.w, k);
+      const layers = [];
+      for (let i = 0; i < n; i++) {
+        const age = t - order.indexOf(i) * step;
+        if (age < 0) continue;
+        const c = cell(i, cols, rows);
+        const z = zoom * pop(age);
+        layers.push({
+          id: s.ids[(i + trades * (cols + 1)) % n],
+          x: W / 2 + (c.x - lerp(W / 2, target.x, k)) * zoom,
+          y: H / 2 + (c.y - lerp(H / 2, target.y, k)) * zoom,
+          w: c.w * z,
+          h: c.h * z,
+          max: cols === rows && i === hero ? W : c.w,
+        });
+      }
+      return { layers, blur: k > 0 && k < 1 };
+    },
+  },
+
+  // Three bands sliding in from alternate sides.
+  bandas: {
+    size: () => 4.6,
+    layers(t, s) {
+      const n = s.ids.length;
+      const rows = s.v % 2 === 0;
+      const go = Math.max(8, s.unit * 1.6);
+      let moving = false;
+      const layers = s.ids.map((id, i) => {
+        const p = out((t + 1 - i * Math.max(2, s.unit * 0.6)) / go);
+        if (p > 0 && p < 0.98) moving = true;
+        const off = (1 - p) * (i % 2 ? 1 : -1);
+        const c = rows ? cell(i, 1, n) : cell(i, n, 1);
+        return { id, x: c.x + (rows ? off * W : 0), y: c.y + (rows ? 0 : off * H), w: c.w, h: c.h, max: c.w };
+      });
+      return { layers, blur: moving };
+    },
+  },
+
+  // Contact strip whipping past and braking on its last photo.
+  carrete: {
+    size: (n) => n * 0.8,
+    layers(t, s) {
+      const w = 820;
+      const h = 1060;
+      const flat = s.v % 2 === 1;
+      const pitch = (flat ? w : h) + GAP * 2;
+      const p = inOut((t + 1) / (s.len - Math.max(4, s.unit * 0.8)));
+      const at = p * (s.ids.length - 1);
+      const layers = [];
+      s.ids.forEach((id, i) => {
+        const d = (i - at) * pitch;
+        if (Math.abs(d) > (flat ? W + w : H + h) / 2) return;
+        layers.push({ id, x: W / 2 + (flat ? d : 0), y: H / 2 + (flat ? 0 : d), w, h, max: w });
+      });
+      return { layers, blur: p > 0.004 && p < 0.996 };
+    },
+  },
+
+  // Prints dealt on top of each other along a diagonal.
+  cascada: {
+    size: (n) => n * 0.65 + 1.6,
+    layers(t, s, photos) {
+      const n = s.ids.length;
+      const step = Math.max(1, s.unit * 0.65);
+      const side = s.v % 2 ? -1 : 1;
+      const layers = [];
+      s.ids.forEach((id, i) => {
+        const age = t - i * step;
+        if (age < 0) return;
+        const k = i / (n - 1) - 0.5;
+        const [w, h] = contain(photos[id], 600, 760);
+        const z = land(age);
+        layers.push({ id, x: W / 2 + side * k * 400, y: H / 2 + k * 980, w: w * z, h: h * z, max: w });
+      });
+      return { layers };
+    },
+  },
+
+  // Tunnel: each photo grows out of the middle of the one before.
+  tunel: {
+    size: (n) => n * 1.15 + 0.8,
+    layers(t, s) {
+      const step = s.unit * 1.15;
+      const grow = step * 1.7;
+      const layers = [];
+      s.ids.forEach((id, i) => {
+        const p = i ? clamp((t - (i - 1) * step - step * 0.5) / grow) : 1;
+        if (p <= 0) return;
+        const z = i ? lerp(0.04, 1, inOut(p * 0.98 + 0.02)) : 1;
+        if (z >= 1) layers.length = 0; // it covers everything before it
+        layers.push({ id, x: W / 2, y: H / 2, w: W * z, h: H * z, max: W });
+      });
+      return { layers, blur: true };
+    },
+  },
+
+  // The whole year at once, then it empties and leaves the title behind.
+  mosaico: {
+    layers(t, s) {
+      const n = s.ids.length;
+      const rows = n / s.cols;
+      const inOrder = shuffled(n, 5);
+      const outOrder = shuffled(n, 11);
+      const layers = [];
+      for (let i = 0; i < n; i++) {
+        const age = t - (inOrder[i] / n) * FINALE.fill;
+        const gone = t - FINALE.fill - FINALE.hold - (outOrder[i] / n) * FINALE.empty;
+        if (age < 0 || gone >= 0) continue;
+        const c = cell(i, s.cols, rows);
+        const z = pop(age);
+        layers.push({ id: s.ids[i], x: c.x, y: c.y, w: c.w * z, h: c.h * z, max: c.w });
+      }
+      return { layers, title: t > FINALE.fill + FINALE.hold };
+    },
+  },
+
+  // Without effects, the last photo leaves in hard steps instead.
+  salida: {
+    layers(t, s, photos, layout) {
+      const id = s.ids[0];
+      const [w, h] = boxFor(layout, s.first, photos[id]);
+      const z = [1, 1, 0.7, 0.46, 0.26][Math.min(4, Math.floor(t / 3))];
+      return { layers: [{ id, x: W / 2, y: H / 2, w: w * z, h: h * z, max: w }] };
+    },
+  },
+};
+
+// Running order. Every other scene is a burst, so the shutter stays the spine.
+const SCRIPT = [
+  ['rafaga', 7], ['cuadricula', 9, 3], ['blink'],
+  ['rafaga', 5], ['carrete', 7],
+  ['rafaga', 4], ['bandas', 3], ['blink'],
+  ['rafaga', 6], ['cascada', 6],
+  ['rafaga', 4], ['cuadricula', 12, 3], ['blink'],
+  ['rafaga', 5], ['tunel', 4],
+  ['rafaga', 5], ['cuadricula', 4, 2],
+];
+const MOSAICS = [[5, 8], [4, 6], [3, 4], [2, 3], [2, 2]];
+
+function write(count, slots, effects) {
+  if (!effects || count < 3) return [{ type: 'rafaga', n: slots, v: 0 }];
+  const scenes = [];
+  const seen = {};
+  let left = slots;
+  for (let i = 0; left > 0; i++) {
+    const [type, n, cols] = SCRIPT[i % SCRIPT.length];
+    if (type === 'blink') {
+      if (left > 6 && scenes.at(-1)?.type !== 'blink') scenes.push({ type, v: seen.blink = (seen.blink ?? -1) + 1 });
+      continue;
+    }
+    if (type !== 'rafaga' && (n > count || n > left)) continue;
+    const v = seen[type] = (seen[type] ?? -1) + 1;
+    const last = scenes.at(-1);
+    const take = type === 'rafaga' && left - n < 3 ? left : n; // no crumbs at the end
+    left -= take;
+    if (type === 'rafaga' && last?.type === 'rafaga') last.n += take;
+    else scenes.push({ type, n: take, cols, v });
+  }
+  return scenes;
+}
+
+// ---------- timeline ----------
+
+const finaleFor = (count) => MOSAICS.find(([c, r]) => c * r <= count);
+const FINALE_LEN = FINALE.fill + FINALE.hold + FINALE.empty;
+const EXIT_LEN = 15;
+const MIN_UNIT = 2.5; // frames per photo; any faster and nothing is really seen
+
+function plan({ count, length, effects }, loops) {
+  const scenes = write(count, count * loops, effects);
+  const mosaic = effects && finaleFor(count);
+  let room = length * FPS - INTRO - OUTRO - (mosaic ? FINALE_LEN : EXIT_LEN);
+  let size = 0;
+  for (const s of scenes) {
+    if (s.type === 'blink') room -= BLINK;
+    else size += SCENES[s.type].size(s.n);
+  }
+  return { scenes, mosaic, unit: room / size };
+}
+
+/** How many rounds the photos go, and the average time each one gets. */
+export function pace(opts) {
+  if (opts.count < 2) return { loops: 1, max: 1, seconds: 4, at: () => 4 };
+  const at = (loops) => plan(opts, loops).unit / FPS;
+  const guess = at(1);
+  const max = Math.max(1, Math.floor((guess * FPS) / MIN_UNIT));
+  const loops = Math.max(1, Math.min(max, Math.round(guess / opts.seconds)));
+  return { loops, max, seconds: at(loops), at };
+}
+
+export function buildFilm(opts) {
+  const { count } = opts;
+  const { scenes, mosaic, unit } = count < 2
+    ? { scenes: [{ type: 'rafaga', n: 1, v: 0 }], unit: 4 * FPS }
+    : plan(opts, pace(opts).loops);
+  const list = [];
+  let ideal = INTRO; // rounding against the running total keeps the length exact
+  let next = 0;
+  const add = (s, size) => {
+    s.start = Math.round(ideal);
+    ideal += size;
+    s.len = Math.round(ideal) - s.start;
+    list.push(s);
+  };
+  for (const s of scenes) {
+    if (s.type === 'blink') { add(s, BLINK); continue; }
+    s.first = next;
+    s.unit = unit;
+    s.ids = Array.from({ length: s.n }, (_, i) => (next + i) % count);
+    next += s.n;
+    add(s, SCENES[s.type].size(s.n) * unit);
+    SCENES[s.type].prepare?.(s);
+  }
+  if (mosaic) {
+    const [cols, rows] = mosaic;
+    const n = cols * rows;
+    add({ type: 'mosaico', cols, v: 0, ids: Array.from({ length: n }, (_, i) => Math.floor((i * count) / n)) }, FINALE_LEN);
+  } else {
+    add({ type: 'salida', v: 0, first: next - 1, ids: [(next - 1) % count] }, EXIT_LEN);
+  }
+  return { scenes: list, total: Math.round(ideal) + OUTRO };
+}
+
+/**
+ * What is on screen. `steps` holds one list of layers, or several slices of
+ * the same frame when something moves fast (motion blur, like a real shutter).
+ */
+export function frameAt(film, frame, layout, photos, slices = 14) {
+  const at = film.scenes.findIndex((x) => frame >= x.start && frame < x.start + x.len);
+  const s = film.scenes[at];
+  if (!s) return { steps: [], title: true };
+  if (s.type === 'blink') {
+    const next = film.scenes[at + 1]?.ids?.[0];
+    return { steps: [], title: true, card: photos[next]?.label, invert: s.v % 2 === 0 };
+  }
+  const { layers } = SCENES[s.type];
+  const t = frame - s.start;
+  const now = layers(t, s, photos, layout);
+  const steps = [now.layers];
+  if (now.blur) {
+    for (let i = 1; i < slices; i++) steps.push(layers(t + (i / slices) * 0.6, s, photos, layout).layers);
+  }
+  // In scenes with many photos the month follows along with them.
+  const label = s.type === 'mosaico' ? ''
+    : now.label ?? photos[s.ids[Math.min(s.ids.length - 1, Math.floor((t / s.len) * s.ids.length))]].label;
+  return { steps, title: now.title, label };
 }
 
 // ---------- colour ----------
@@ -166,47 +415,69 @@ function drawTitle(ctx, title, ink) {
   drawText(ctx, title, W / 2, H / 2 + size * 0.36, size, ink);
 }
 
-/**
- * @param getPhoto (index) => { image, w, h, label, view } or null
- */
-export function drawFrame(ctx, frame, timeline, style, getPhoto) {
-  const { color, title, layout, months } = style;
-  const ink = inkFor(color);
+// Month indicator. The pill is the background colour, so over the plain ground
+// only the word shows, and over photos it stays readable.
+function drawMonth(ctx, label, color, ink) {
+  const size = 66;
+  const y = 1622;
+  ctx.font = `700 ${size}px ${FONT}`;
+  const w = ctx.measureText(label).width * 0.96 + 72;
+  const h = 104;
   ctx.fillStyle = color;
-  ctx.fillRect(0, 0, W, H);
+  ctx.beginPath();
+  ctx.roundRect(W / 2 - w / 2, y - h / 2, w, h, h / 2);
+  ctx.fill();
+  drawText(ctx, label, W / 2, y + size * 0.32, size, ink);
+}
 
-  const shot = shotAt(timeline, frame);
-  const photo = shot && getPhoto(shot.photo);
-  if (!photo) {
-    drawTitle(ctx, title, ink);
-    return;
-  }
+const cropOf = (l, photo) => region(photo.view, photo.w, photo.h, l.w / l.h);
 
-  const t = frame - shot.start;
-  const left = shot.len - t; // frames until the cut
-  const box = place(layout, shot.k, photo);
-  let scale = t < SNAP ? 1 + 0.035 * (SNAP - t) : 1;
-  let leaving = false;
-  if (shot.k === timeline.shots.length - 1 && left <= STEPS.length * STEP_LEN) {
-    scale = STEPS[STEPS.length - Math.ceil(left / STEP_LEN)];
-    leaving = true;
+/** Scale at which the original has to be decoded to look sharp in this layer. */
+export function scaleFor(layer, photo) {
+  const need = layer.max / (cropOf(layer, photo).w * photo.w);
+  return Math.min(1, need, 4096 / Math.max(photo.w, photo.h));
+}
+
+function drawLayers(ctx, layers, photos, imageOf) {
+  for (const l of layers) {
+    const image = imageOf(l.id);
+    const src = cropOf(l, photos[l.id]);
+    ctx.drawImage(image, src.x * image.width, src.y * image.height, src.w * image.width, src.h * image.height,
+      l.x - l.w / 2, l.y - l.h / 2, l.w, l.h);
   }
-  const w = box.w * scale;
-  const h = box.h * scale;
-  const { image } = photo;
-  const { src } = box;
+}
+
+let slice; // scratch canvas for motion blur
+
+/** @param imageOf (photo index) => something drawable */
+export function paintFrame(ctx, shown, style, photos, imageOf) {
+  const { color, title, months } = style;
+  const ink = inkFor(color);
+  const back = shown.invert ? ink : color;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(image, src.x * image.width, src.y * image.height, src.w * image.width, src.h * image.height,
-    (W - w) / 2, (H - h) / 2, w, h);
+  ctx.fillStyle = back;
+  ctx.fillRect(0, 0, W, H);
+  if (shown.title) drawTitle(ctx, (months && shown.card) || title, shown.invert ? color : ink);
 
-  if (months && photo.label && !leaving) {
-    ctx.save();
-    const over = box.h > 1200;
-    if (over) {
-      ctx.shadowColor = 'rgba(0,0,0,.45)';
-      ctx.shadowBlur = 28;
-    }
-    drawText(ctx, photo.label, W / 2, 1640, 46, over ? '#ffffff' : ink);
-    ctx.restore();
+  const { steps } = shown;
+  if (steps.length === 1) {
+    drawLayers(ctx, steps[0], photos, imageOf);
+  } else if (steps.length) {
+    const { width, height } = ctx.canvas;
+    slice ??= document.createElement('canvas');
+    if (slice.width !== width) { slice.width = width; slice.height = height; }
+    const c = slice.getContext('2d', { alpha: false });
+    c.setTransform(width / W, 0, 0, height / H, 0, 0);
+    c.imageSmoothingQuality = 'high';
+    steps.forEach((layers, i) => {
+      c.fillStyle = back;
+      c.fillRect(0, 0, W, H);
+      drawLayers(c, layers, photos, imageOf);
+      ctx.globalAlpha = 1 / (i + 1); // running average of all slices
+      ctx.drawImage(slice, 0, 0, W, H);
+    });
+    ctx.globalAlpha = 1;
   }
+
+  if (months && shown.label) drawMonth(ctx, shown.label, color, ink);
 }

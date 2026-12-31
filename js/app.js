@@ -1,11 +1,11 @@
-import { FPS, W, buildTimeline, drawFrame, inkFor, loadFont, newView, pace, region } from './film.js';
+import { FPS, W, buildFilm, frameAt, inkFor, loadFont, newView, pace, paintFrame, region } from './film.js';
 import { readPhoto } from './photos.js';
 import { setupEditor } from './editor.js';
 import { exportFilm } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#7e170e', '#111111', '#1f35d6', '#0f4a34', '#e8542a', '#f3b7c6', '#efece4'];
-const KEY = 'recap26.v2';
+const KEY = 'recap26.v3';
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const style = {
@@ -13,7 +13,7 @@ const style = {
   title: 'recap26',
   length: 30, // of the whole film, in seconds
   seconds: 0.2, // wanted per photo; the real value depends on how many there are
-  rhythm: 'frenetico',
+  effects: true, // grids, strips, tunnels; off = only the shutter
   layout: 'centro',
   months: true,
 };
@@ -25,16 +25,16 @@ try {
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(style)); } catch { /* ok */ } };
 
 let photos = [];
-let timeline;
+let film;
 let frame = 0;
 let playing = !calm;
 let exporting = null;
 let reading = false;
 let result = null;
 
-const film = $('film');
-const ctx = film.getContext('2d', { alpha: false });
-ctx.scale(film.width / W, film.width / W);
+const screen = $('film');
+const ctx = screen.getContext('2d', { alpha: false });
+ctx.scale(screen.width / W, screen.width / W);
 
 // ---------- preview ----------
 
@@ -58,20 +58,22 @@ function makeBlanks() {
   });
 }
 
-const currentPace = () => pace({ count: photos.length, length: style.length, seconds: style.seconds, rhythm: style.rhythm });
+const options = () => ({
+  count: photos.length, length: style.length, seconds: style.seconds, effects: style.effects,
+});
+const currentPace = () => pace(options());
 
 function rebuild() {
-  timeline = photos.length
-    ? buildTimeline({ count: photos.length, length: style.length, seconds: style.seconds, rhythm: style.rhythm })
-    : buildTimeline({ count: blanks.length, length: 9, seconds: 0.16, rhythm: 'frenetico' });
-  if (frame >= timeline.total) frame = 0;
+  film = buildFilm(photos.length ? options() : { count: blanks.length, length: 14, seconds: 0.2, effects: true });
+  if (frame >= film.total) frame = 0;
 }
 
 function paint() {
   const source = photos.length ? photos : blanks;
   const look = photos.length ? style : { ...style, title: 'recap26', layout: 'centro' };
-  drawFrame(ctx, Math.floor(frame), timeline, look, (i) => source[i]);
-  $('bar').style.transform = `scaleX(${frame / timeline.total})`;
+  const shown = frameAt(film, Math.floor(frame), look.layout, source, 3);
+  paintFrame(ctx, shown, look, source, (id) => source[id].image);
+  $('bar').style.transform = `scaleX(${frame / film.total})`;
 }
 
 let before = 0;
@@ -79,7 +81,7 @@ function loop(now) {
   const dt = Math.min(100, now - before);
   before = now;
   if (playing && !exporting && !editor.open) {
-    frame = (frame + (dt * FPS) / 1000) % timeline.total;
+    frame = (frame + (dt * FPS) / 1000) % film.total;
     paint();
   }
   requestAnimationFrame(loop);
@@ -106,13 +108,13 @@ function note(text) { $('note').textContent = text; }
 
 function info() {
   if (!photos.length) return note('no salen de tu celular');
-  const s = timeline.total / FPS;
-  const { loops } = currentPace();
+  const s = film.total / FPS;
+  const { loops, seconds } = currentPace();
   note([
     `${photos.length} ${photos.length === 1 ? 'foto' : 'fotos'}`,
     `${Math.round(s)} s`,
     loops > 1 && `${loops} vueltas`,
-    s > 60.5 && 'instagram corta a los 60',
+    seconds < 0.08 && 'son muchas, sube la duración',
   ].filter(Boolean).join(' · '));
 }
 
@@ -137,7 +139,7 @@ function update() {
   for (const b of $('swatches').children) press(b, b.dataset.color === style.color);
   press($('custom').parentElement, !COLORS.includes(style.color));
   document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === style.length));
-  press($('ease'), style.rhythm === 'frenetico');
+  press($('effects'), style.effects);
   document.querySelectorAll('[data-layout]').forEach((b) => press(b, b.dataset.layout === style.layout));
   const now = currentPace();
   $('speed').textContent = `${comma(now.seconds, 2)} s c/u`;
@@ -146,7 +148,7 @@ function update() {
   const dated = photos.some((p) => p.label);
   press($('months'), style.months && dated);
   $('months').disabled = !dated;
-  $('months').textContent = dated ? 'mes de cada foto' : 'fotos sin fecha';
+  $('months').textContent = dated ? 'meses' : 'fotos sin fecha';
 
   result = null;
   $('export-text').textContent = 'exportar';
@@ -252,7 +254,7 @@ async function runExport() {
     await loadFont();
     const out = await exportFilm({
       photos: [...photos],
-      timeline,
+      film,
       style: { ...style },
       signal: exporting.signal,
       onProgress(p, canvas) {
@@ -359,7 +361,7 @@ const step = (by) => {
 };
 $('slower').onclick = () => step(-1);
 $('faster').onclick = () => step(1);
-$('ease').onclick = () => { style.rhythm = style.rhythm === 'frenetico' ? 'parejo' : 'frenetico'; update(); };
+$('effects').onclick = () => { style.effects = !style.effects; update(); };
 document.querySelectorAll('[data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };
