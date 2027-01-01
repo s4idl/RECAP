@@ -8,7 +8,7 @@ const $ = (id) => document.getElementById(id);
 const GOAL = { 15: 50, 30: 100, 60: 200 };
 const perMonth = (length) => Math.floor(GOAL[length] / 12);
 
-export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arrange }) {
+export function setupPicker({ photos, length, setLength, lengthFor, drawThumb, onFiles, arrange }) {
   const sheet = $('picker');
   let into = -1; // month being filled, or -1 for all
   let incoming = [];
@@ -51,7 +51,9 @@ export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arr
   function render() {
     const all = [...photos(), ...incoming];
     $('count').textContent = all.length;
-    $('goal').textContent = `de ${GOAL[length()]} fotos\nunas ${perMonth(length())} por mes`;
+    const seconds = lengthFor(all.length);
+    $('goal').textContent = seconds > length() ? `fotos\ntu video crece a ${seconds} s`
+      : `de ${GOAL[length()]} fotos\nunas ${perMonth(length())} por mes`;
     for (const b of $('goals').children) b.setAttribute('aria-pressed', +b.dataset.length === length());
     const empty = [];
     tiles.forEach((b, i) => {
@@ -101,6 +103,7 @@ export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arr
       $('hint').textContent = 'acomodando por mes';
     },
     nothing,
+    say(text) { $('hint').textContent = text; },
     done(bad) {
       incoming = [];
       sheet.classList.remove('reading');

@@ -4,6 +4,7 @@ import { setupEditor } from './editor.js';
 import { setupPicker } from './picker.js';
 import { setupTempo } from './tempo.js';
 import { exportFilm } from './export.js';
+import { keepList, keepPhoto, recall } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 // January to December. Neighbours contrast on purpose: each month is a jolt.
@@ -20,6 +21,7 @@ const style = {
   bpm: 0,
   title: 'recap26',
   length: 30, // of the whole film, in seconds
+  fit: true, // let it grow when there are more photos than that length holds
   seconds: 0.2, // wanted per photo; the real value depends on how many there are
   effects: Array(12).fill('auto'), // one per month
   layout: 'centro',
@@ -77,6 +79,10 @@ function makeBlanks() {
   });
 }
 
+/** Seconds the film lasts with `n` photos: past its goal it grows, so they never rush. */
+const MAX_LENGTH = 90;
+const lengthFor = (n) => (style.fit ? Math.min(MAX_LENGTH, Math.max(style.length, Math.ceil((n * 3) / 10))) : style.length);
+
 /** Your year in numbers, from the photos themselves. */
 function stats() {
   if (!style.numbers || photos.length < 8) return [];
@@ -95,7 +101,7 @@ function stats() {
 
 const options = () => ({
   stats: stats(),
-  groups: monthGroups(photos, style.effects), months: style.months, bpm: style.bpm, length: style.length, seconds: style.seconds,
+  groups: monthGroups(photos, style.effects), months: style.months, bpm: style.bpm, length: lengthFor(photos.length), seconds: style.seconds,
 });
 const currentPace = () => pace(options());
 
@@ -149,7 +155,7 @@ function info() {
   const { loops, seconds } = currentPace();
   note([
     `${photos.length} ${photos.length === 1 ? 'foto' : 'fotos'}`,
-    `${Math.round(s)} s`,
+    `${Math.round(s)} s${photos.length > 1 && lengthFor(photos.length) > style.length ? ', ajustado' : ''}`,
     loops > 1 && `cada una sale ${loops} veces`,
     seconds < 0.08 && 'son muchas, sube la duración',
   ].filter(Boolean).join(' · '));
@@ -193,7 +199,7 @@ function update() {
   });
   press($('beat'), !!style.bpm);
   $('beat').textContent = style.bpm ? `${style.bpm} bpm` : 'beat';
-  document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === style.length));
+  document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === lengthFor(photos.length)));
   const chosen = effectMonth < 0 ? style.effects : [style.effects[effectMonth]];
   document.querySelectorAll('[data-effect]').forEach((b) => press(b, chosen.every((e) => e === b.dataset.effect)));
   [...$('month-effects').children].forEach((b, i) => {
@@ -216,6 +222,7 @@ function update() {
   info();
   paint();
   save();
+  keepSoon();
 }
 
 function drawThumb(canvas, p) {
@@ -260,7 +267,7 @@ const editor = setupEditor({
   photos: () => photos,
   layout: () => style.layout,
   drawThumb,
-  onChange(p) { if (p.thumb) drawThumb(p.thumb.firstChild, p); },
+  onChange(p) { keepSoon(); if (p.thumb) drawThumb(p.thumb.firstChild, p); },
   onMove() { sorted = false; },
   onClose: refresh,
 });
@@ -268,7 +275,8 @@ const editor = setupEditor({
 const picker = setupPicker({
   photos: () => photos,
   length: () => style.length,
-  setLength(n) { style.length = n; update(); },
+  setLength(n) { style.length = n; style.fit = true; update(); },
+  lengthFor,
   drawThumb,
   onFiles: addFiles,
   arrange: () => editor.show(photos[0]),
@@ -289,6 +297,37 @@ function openTab(name) {
   }
 }
 
+// ---------- photos kept on this phone ----------
+
+let loaded = false; // nothing is written before knowing what was there
+let unkept = false; // the phone refused: private tab, or no space left
+let pending = 0;
+function keepNow() {
+  clearTimeout(pending);
+  pending = 0;
+  return keepList(photos, sorted).catch(() => { unkept = photos.length > 0; });
+}
+function keepSoon() {
+  if (!loaded || reading) return;
+  clearTimeout(pending);
+  pending = setTimeout(keepNow, 400);
+}
+const keepPending = () => (pending ? keepNow() : null);
+addEventListener('pagehide', keepPending);
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepPending(); });
+
+async function restore() {
+  let last = null;
+  try { last = await recall(); } catch { /* no storage here */ }
+  loaded = true;
+  if (!last?.photos.length) return;
+  ({ photos, sorted } = last);
+  refresh();
+  const message = `tus ${photos.length} fotos siguen aquí`;
+  note(message);
+  if (photos.length < style.length / 0.3) { picker.show(); picker.say(message); }
+}
+
 // ---------- photos in ----------
 
 const byDate = (list) => list.sort((a, b) => a.date - b.date);
@@ -303,12 +342,15 @@ function inTime(work) {
 
 /** @param month index to file them under, when they were added from a month */
 async function addFiles(list, month = -1) {
+  await restored;
   const files = [...list].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name));
   if (reading || exporting) return;
   if (!files.length) { picker.show(); picker.nothing(); return; }
   reading = true;
   const added = [];
   let bad = 0;
+  unkept = false;
+  await keepPending();
   document.body.classList.add('busy');
   picker.show();
   picker.reading(added, 0, files.length);
@@ -316,7 +358,9 @@ async function addFiles(list, month = -1) {
     try {
       const p = await inTime(readPhoto(file));
       if (month >= 0 && p.label !== MONTHS[month]) setMonth(p, month);
+      p.id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       added.push(p);
+      if (!unkept) await keepPhoto(p, [...photos, ...added], sorted).catch(() => { unkept = true; });
     } catch { bad++; }
     picker.reading(added, i + 1, files.length);
   }
@@ -325,12 +369,14 @@ async function addFiles(list, month = -1) {
   if (added.length) {
     byDate(added);
     photos.push(...added);
+    style.fit = true;
     if (sorted) byDate(photos);
     setPlaying(!calm);
     openTab('fotos');
     refresh();
   }
   picker.done(bad);
+  if (unkept) picker.say('no se pudieron guardar en tu celular. no cierres esta página');
 }
 
 // ---------- video out ----------
@@ -497,7 +543,16 @@ $('shuffle').onclick = () => {
   }
   refresh();
 };
+// They are stored now, so one stray tap must not throw them away.
+let sure = 0;
 $('clear').onclick = () => {
+  const reset = () => { clearTimeout(sure); sure = 0; $('clear').textContent = 'empezar de cero'; };
+  if (!sure) {
+    $('clear').textContent = '¿borrar todas?';
+    sure = setTimeout(reset, 3500);
+    return;
+  }
+  reset();
   photos.forEach((p) => p.image.close());
   photos = [];
   sorted = true;
@@ -513,7 +568,7 @@ const step = (by) => {
 $('slower').onclick = () => step(-1);
 $('faster').onclick = () => step(1);
 $('beat').onclick = () => tempo.show();
-document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; update(); }; });
+document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; style.fit = false; update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };
 
@@ -546,4 +601,5 @@ openTab('fotos');
 await loadFont().catch(() => {});
 document.body.classList.toggle('is-paused', !playing);
 update();
+const restored = restore();
 requestAnimationFrame((t) => { before = t; loop(t); });
