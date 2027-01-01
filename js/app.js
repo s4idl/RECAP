@@ -4,6 +4,7 @@ import { setupEditor } from './editor.js';
 import { setupPicker } from './picker.js';
 import { setupTempo } from './tempo.js';
 import { exportFilm } from './export.js';
+import { inApp, realBrowser, warnInApp } from './inapp.js';
 import { keepList, keepPhoto, recall } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -483,6 +484,7 @@ async function saveVideo() {
   a.href = URL.createObjectURL(result);
   a.download = result.name;
   a.click();
+  if (inApp) note(`si no se guardó, esta app no lo permite. hazlo desde ${realBrowser}`);
   setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
@@ -636,4 +638,5 @@ await loadFont().catch(() => {});
 document.body.classList.toggle('is-paused', !playing);
 update();
 const restored = restore();
+warnInApp();
 requestAnimationFrame((t) => { before = t; loop(t); });

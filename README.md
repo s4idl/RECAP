@@ -22,6 +22,7 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | --- | --- |
 | `js/film.js` | la película: escenas, tiempos y qué se dibuja en cada cuadro |
 | `js/store.js` | guarda las fotos en el celular (IndexedDB) para que recargar no las borre |
+| `js/inapp.js` | avisa si se abrió dentro de instagram, tiktok o facebook |
 | `js/photos.js` | lee las fotos, las reduce y saca la fecha del EXIF |
 | `js/picker.js` | la subida guiada: cuántas van, cuántas faltan y qué meses están vacíos |
 | `js/tempo.js` | marcar el ritmo de la canción tocando |

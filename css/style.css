@@ -224,7 +224,7 @@ footer { padding: 6px 16px 0; text-align: center; }
 
 /* ---------- arrange photos ---------- */
 
-#editor, #picker, #tempo {
+#editor, #picker, #tempo, #outside {
   width: min(436px, calc(100vw - 24px));
   height: min(680px, calc(100dvh - 24px));
   max-width: none;
@@ -237,14 +237,21 @@ footer { padding: 6px 16px 0; text-align: center; }
   color: var(--ink);
   overflow: hidden;
 }
-#editor[open], #picker[open], #tempo[open] { display: flex; flex-direction: column; gap: 6px; animation: up .22s cubic-bezier(.2, .9, .3, 1); }
-#editor::backdrop, #picker::backdrop, #tempo::backdrop { background: rgba(0, 0, 0, .55); }
+#editor[open], #picker[open], #tempo[open], #outside[open] { display: flex; flex-direction: column; gap: 6px; animation: up .22s cubic-bezier(.2, .9, .3, 1); }
+#editor::backdrop, #picker::backdrop, #tempo::backdrop, #outside::backdrop { background: rgba(0, 0, 0, .55); }
 #editor header, #picker header, #tempo header { display: flex; justify-content: space-between; align-items: center; padding: 0 12px 4px 20px; }
 #done, #picker-close, #tempo-done { height: 44px; padding: 0 20px; border-radius: 99px; background: var(--ink); color: var(--paper); }
 /* ---------- song tempo ---------- */
 
 dialog#tempo { height: fit-content; padding: 14px 16px 18px; text-align: center; }
 #tempo[open] { gap: 14px; }
+dialog#outside { height: fit-content; padding: 26px 16px 14px; text-align: center; }
+#outside[open] { gap: 14px; }
+#outside h2 { font-size: clamp(38px, 12.5vw, 56px); line-height: .92; letter-spacing: -.045em; }
+#outside p { font-size: 16px; line-height: 1.3; padding: 0 8px; text-wrap: balance; }
+#outside-link { user-select: all; -webkit-user-select: all; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+#outside .cta { flex: none; }
+#outside-stay { height: 44px; }
 #tempo header { padding: 0; text-align: left; }
 #tempo h2 { font-size: 22px; }
 #tempo p { font-size: 16px; line-height: 1.3; padding: 0 10px; text-wrap: balance; }
