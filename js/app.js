@@ -293,10 +293,19 @@ function openTab(name) {
 
 const byDate = (list) => list.sort((a, b) => a.date - b.date);
 
+// A photo that never finishes opening must not hold back the others.
+const PATIENCE = 15_000;
+function inTime(work) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(no, PATIENCE, new Error('too slow')); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 /** @param month index to file them under, when they were added from a month */
 async function addFiles(list, month = -1) {
   const files = [...list].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|hei[cf])$/i.test(f.name));
-  if (!files.length || reading || exporting) return;
+  if (reading || exporting) return;
+  if (!files.length) { picker.show(); picker.nothing(); return; }
   reading = true;
   const added = [];
   let bad = 0;
@@ -305,7 +314,7 @@ async function addFiles(list, month = -1) {
   picker.reading(added, 0, files.length);
   for (const [i, file] of files.entries()) {
     try {
-      const p = await readPhoto(file);
+      const p = await inTime(readPhoto(file));
       if (month >= 0 && p.label !== MONTHS[month]) setMonth(p, month);
       added.push(p);
     } catch { bad++; }

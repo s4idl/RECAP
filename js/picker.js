@@ -25,7 +25,12 @@ export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arr
 
   function browse(month = -1) {
     into = month;
+    // Emptied here and not on arrival: the files must stay alive while they are
+    // read, and picking the same ones again still has to count as a change.
+    $('files').value = '';
     $('files').click();
+    // The phone may take a while to hand them over, above all from iCloud.
+    $('hint').textContent = 'al darle a la palomita, espera aquí. si están en icloud tardan un poco';
   }
 
   function hint(all, empty) {
@@ -37,6 +42,10 @@ export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arr
     if (empty.length) return `${empty.length} meses vacíos. toca uno para llenarlo`;
     if (all.length < goal * 0.6) return 'ya quedó. si son pocas, dan varias vueltas';
     return 'año completo';
+  }
+
+  function nothing() {
+    $('hint').textContent = 'no llegó ninguna foto. si sí elegiste, prueba otra vez con menos';
   }
 
   function render() {
@@ -70,10 +79,12 @@ export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arr
   $('arrange').onclick = () => { sheet.close(); arrange(); };
   $('picker-close').onclick = () => sheet.close();
   $('files').onchange = (e) => {
-    const list = [...e.target.files];
-    e.target.value = '';
-    onFiles(list, into);
+    onFiles([...e.target.files], into);
   };
+  $('files').addEventListener('cancel', (e) => {
+    e.stopPropagation(); // it is the gallery that was closed, not this sheet
+    nothing();
+  });
   sheet.oncancel = (e) => { if (sheet.classList.contains('reading')) e.preventDefault(); };
 
   return {
@@ -89,11 +100,12 @@ export function setupPicker({ photos, length, setLength, drawThumb, onFiles, arr
       $('choose').textContent = `${i} de ${total}`;
       $('hint').textContent = 'acomodando por mes';
     },
+    nothing,
     done(bad) {
       incoming = [];
       sheet.classList.remove('reading');
       render();
-      if (bad) $('hint').textContent = `${bad} ${bad === 1 ? 'foto no se pudo' : 'fotos no se pudieron'} abrir. prueba en jpg`;
+      if (bad) $('hint').textContent = `${bad} ${bad === 1 ? 'foto no se pudo' : 'fotos no se pudieron'} abrir. si están en icloud, ábrelas primero en tu galería`;
     },
   };
 }

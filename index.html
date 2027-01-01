@@ -90,8 +90,6 @@
   </footer>
 </main>
 
-<input type="file" id="files" accept="image/*" multiple hidden>
-
 <dialog id="picker" aria-labelledby="picker-title">
   <header>
     <h2 id="picker-title">tu año</h2>
@@ -105,6 +103,7 @@
   </div>
   <div id="year" class="year"></div>
   <p id="hint" role="status"></p>
+  <input type="file" id="files" class="sr" accept="image/*" multiple tabindex="-1" aria-hidden="true">
   <button type="button" id="choose" class="cta">elegir fotos</button>
   <div class="row" id="after" hidden>
     <button type="button" id="more">+ agregar</button>
