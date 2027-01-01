@@ -22,7 +22,8 @@ const style = {
   title: 'recap26',
   length: 30, // of the whole film, in seconds
   fit: true, // let it grow when there are more photos than that length holds
-  seconds: 0.2, // wanted per photo; the real value depends on how many there are
+  extra: 0, // seconds added to go slower
+  seconds: 0, // wanted per photo; 0 lets the film decide
   effects: Array(12).fill('auto'), // one per month
   layout: 'centro',
   months: true,
@@ -31,6 +32,7 @@ const style = {
 try {
   const saved = JSON.parse(localStorage.getItem(KEY)) || {};
   for (const k in style) if (typeof saved[k] === typeof style[k] && Array.isArray(saved[k]) === Array.isArray(style[k])) style[k] = saved[k];
+  if (!('extra' in saved)) Object.assign(style, { fit: true, seconds: 0 }); // from before the film adapted
   const ok = (c) => /^#[\da-f]{6}$/i.test(c);
   if (!ok(style.color)) style.color = COLORS[0];
   if (style.monthColors.length !== 12 || !style.monthColors.every(ok)) style.monthColors = YEAR;
@@ -79,16 +81,12 @@ function makeBlanks() {
   });
 }
 
-/** Seconds the film lasts with `n` photos: past its goal it grows, so they never rush. */
-const MAX_LENGTH = 90;
-const lengthFor = (n) => (style.fit ? Math.min(MAX_LENGTH, Math.max(style.length, Math.ceil((n * 3) / 10))) : style.length);
-
 /** Your year in numbers, from the photos themselves. */
-function stats() {
-  if (!style.numbers || photos.length < 8) return [];
+function stats(list) {
+  if (!style.numbers || list.length < 8) return [];
   const perMonth = new Map();
-  for (const p of photos) if (p.label) perMonth.set(p.label, (perMonth.get(p.label) || 0) + 1);
-  const cards = [{ big: String(photos.length), small: 'fotos' }];
+  for (const p of list) if (p.label) perMonth.set(p.label, (perMonth.get(p.label) || 0) + 1);
+  const cards = [{ big: String(list.length), small: 'fotos' }];
   if (perMonth.size > 1) {
     const [[top, n], [, second]] = [...perMonth].sort((x, y) => y[1] - x[1]);
     cards.push({ big: String(perMonth.size), small: 'meses', invert: true });
@@ -99,10 +97,29 @@ function stats() {
   return cards;
 }
 
-const options = () => ({
-  stats: stats(),
-  groups: monthGroups(photos, style.effects), months: style.months, bpm: style.bpm, length: lengthFor(photos.length), seconds: style.seconds,
+const optionsFor = (list, length) => ({
+  stats: stats(list),
+  groups: monthGroups(list, style.effects),
+  months: style.months,
+  bpm: style.bpm,
+  seconds: style.seconds,
+  length,
 });
+
+// Left to itself the film lasts what its photos need to be seen once, without
+// rushing: the shortest multiple of STEP that gives each one enough time.
+const STEP = 5;
+const MAX_LENGTH = 90;
+const ENOUGH = 0.22; // seconds per photo
+function lengthFor(list) {
+  let length = style.length;
+  if (style.fit) {
+    length = 15;
+    if (list.length > 1) while (length < MAX_LENGTH && pace(optionsFor(list, length)).at(1) < ENOUGH) length += STEP;
+  }
+  return Math.min(MAX_LENGTH, length + style.extra);
+}
+const options = () => optionsFor(photos, lengthFor(photos));
 const currentPace = () => pace(options());
 
 function rebuild() {
@@ -155,9 +172,9 @@ function info() {
   const { loops, seconds } = currentPace();
   note([
     `${photos.length} ${photos.length === 1 ? 'foto' : 'fotos'}`,
-    `${Math.round(s)} s${photos.length > 1 && lengthFor(photos.length) > style.length ? ', ajustado' : ''}`,
-    loops > 1 && `cada una sale ${loops} veces`,
-    seconds < 0.08 && 'son muchas, sube la duración',
+    `${Math.round(s)} s`,
+    loops > 1 && `ojo, se repiten: cada una sale ${loops} veces`,
+    seconds < 0.15 && 'van muy rápido, sube la duración',
   ].filter(Boolean).join(' · '));
 }
 
@@ -199,7 +216,7 @@ function update() {
   });
   press($('beat'), !!style.bpm);
   $('beat').textContent = style.bpm ? `${style.bpm} bpm` : 'beat';
-  document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === lengthFor(photos.length)));
+  document.querySelectorAll('[data-length]').forEach((b) => press(b, +b.dataset.length === lengthFor(photos)));
   const chosen = effectMonth < 0 ? style.effects : [style.effects[effectMonth]];
   document.querySelectorAll('[data-effect]').forEach((b) => press(b, chosen.every((e) => e === b.dataset.effect)));
   [...$('month-effects').children].forEach((b, i) => {
@@ -209,8 +226,12 @@ function update() {
   document.querySelectorAll('[data-layout]').forEach((b) => press(b, b.dataset.layout === style.layout));
   const now = currentPace();
   $('speed').textContent = `${comma(now.seconds, 2)} s`;
-  $('slower').disabled = now.loops <= 1;
-  $('faster').disabled = now.loops >= now.max;
+  $('slower').disabled = now.loops <= 1 && lengthFor(photos) >= MAX_LENGTH;
+  document.querySelectorAll('#tools [data-length]').forEach((b) => {
+    const { loops, seconds } = pace({ ...options(), length: +b.dataset.length, seconds: 0 });
+    b.lastElementChild.textContent = loops > 1 ? 'se repiten' : `${comma(seconds, 2)} c/u`;
+  });
+  $('faster').disabled = !style.extra && now.loops >= now.max;
   const dated = photos.some((p) => p.label);
   press($('months'), style.months && dated);
   $('months').disabled = !dated;
@@ -275,7 +296,7 @@ const editor = setupEditor({
 const picker = setupPicker({
   photos: () => photos,
   length: () => style.length,
-  setLength(n) { style.length = n; style.fit = true; update(); },
+  setLength(n) { Object.assign(style, { length: n, fit: true, extra: 0, seconds: 0 }); update(); },
   lengthFor,
   drawThumb,
   onFiles: addFiles,
@@ -325,7 +346,7 @@ async function restore() {
   refresh();
   const message = `tus ${photos.length} fotos siguen aquí`;
   note(message);
-  if (photos.length < style.length / 0.3) { picker.show(); picker.say(message); }
+  if (photos.length < Math.min(90, style.length / 0.3)) { picker.show(); picker.say(message); }
 }
 
 // ---------- photos in ----------
@@ -559,16 +580,21 @@ $('clear').onclick = () => {
   setPlaying(!calm);
   refresh();
 };
-// Faster = the photos go round more times within the same length.
-const step = (by) => {
+// Slower: fewer repeats, and when there are none left, a longer film. Faster undoes it.
+function pacer(slower) {
   const now = currentPace();
-  style.seconds = now.at(now.loops + by);
+  if (slower ? now.loops > 1 : !style.extra) {
+    style.seconds = now.at(now.loops + (slower ? -1 : 1));
+  } else {
+    style.extra = Math.max(0, style.extra + (slower ? STEP : -STEP));
+    style.seconds = currentPace().at(1);
+  }
   update();
-};
-$('slower').onclick = () => step(-1);
-$('faster').onclick = () => step(1);
+}
+$('slower').onclick = () => pacer(true);
+$('faster').onclick = () => pacer(false);
 $('beat').onclick = () => tempo.show();
-document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { style.length = +b.dataset.length; style.fit = false; update(); }; });
+document.querySelectorAll('#tools [data-length]').forEach((b) => { b.onclick = () => { Object.assign(style, { length: +b.dataset.length, fit: false, extra: 0, seconds: 0 }); update(); }; });
 document.querySelectorAll('[data-layout]').forEach((b) => { b.onclick = () => { style.layout = b.dataset.layout; update(); }; });
 $('months').onclick = () => { style.months = !style.months; update(); };
 

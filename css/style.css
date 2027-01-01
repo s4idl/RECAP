@@ -156,7 +156,7 @@ canvas#film {
 .lengths button { flex: 1; padding: 0; }
 .lengths small { display: block; font-size: 13px; }
 #speed { width: 62px; line-height: 44px; text-align: center; }
-#slower, #faster { width: 44px; padding: 0; font-size: 24px; }
+#slower, #faster { padding: 0 8px; }
 
 input[type=range] {
   -webkit-appearance: none;

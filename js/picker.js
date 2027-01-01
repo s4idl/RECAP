@@ -3,9 +3,10 @@
 // empty ones.
 
 import { MONTHS } from './film.js';
+import { byMonth } from './photos.js';
 
 const $ = (id) => document.getElementById(id);
-const GOAL = { 15: 50, 30: 100, 60: 200 };
+const GOAL = { 15: 50, 30: 100, 45: 100, 60: 200 };
 const perMonth = (length) => Math.floor(GOAL[length] / 12);
 
 export function setupPicker({ photos, length, setLength, lengthFor, drawThumb, onFiles, arrange }) {
@@ -40,7 +41,7 @@ export function setupPicker({ photos, length, setLength, lengthFor, drawThumb, o
     if (undated) return `${undated} sin mes. se lo pones en acomodar`;
     if (empty.length && empty.length <= 3) return `te falta ${empty.map((i) => MONTHS[i]).join(', ')}. toca el mes para llenarlo`;
     if (empty.length) return `${empty.length} meses vacíos. toca uno para llenarlo`;
-    if (all.length < goal * 0.6) return 'ya quedó. si son pocas, dan varias vueltas';
+    if (all.length < goal * 0.6) return 'ya quedó. tu video dura lo que tus fotos necesitan';
     return 'año completo';
   }
 
@@ -52,10 +53,10 @@ export function setupPicker({ photos, length, setLength, lengthFor, drawThumb, o
     const all = [...photos(), ...incoming];
     $('count').textContent = all.length;
     $('count').classList.toggle('long', all.length > 99);
-    const seconds = lengthFor(all.length);
-    $('goal').textContent = seconds > length() ? `fotos\nvideo: ${seconds} s`
+    const seconds = lengthFor(byMonth([...all]));
+    $('goal').textContent = all.length > GOAL[length()] ? `fotos\nvideo: ${seconds} s`
       : `de ${GOAL[length()]} fotos\nunas ${perMonth(length())} por mes`;
-    for (const b of $('goals').children) b.setAttribute('aria-pressed', +b.dataset.length === length());
+    for (const b of $('goals').children) b.setAttribute('aria-pressed', GOAL[b.dataset.length] === GOAL[length()]);
     const empty = [];
     tiles.forEach((b, i) => {
       const mine = all.filter((p) => p.label === MONTHS[i]);

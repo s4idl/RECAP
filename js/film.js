@@ -347,6 +347,8 @@ const FINALE_LEN = FINALE.fill + FINALE.hold + FINALE.empty;
 const EXIT_LEN = 15;
 const MIN_UNIT = 2.5; // frames per photo; any faster and nothing is really seen
 
+const SLOW = 0.5; // seconds per photo that still feel like a shutter
+
 const countOf = (groups) => groups.reduce((sum, g) => sum + g.n, 0);
 
 function plan({ groups, length, stats = [] }, loops) {
@@ -367,13 +369,16 @@ export function pace(opts) {
   const at = (loops) => plan(opts, loops).unit / FPS;
   const guess = at(1);
   const max = Math.max(1, Math.floor((guess * FPS) / MIN_UNIT));
-  const loops = Math.max(1, Math.min(max, Math.round(guess / opts.seconds)));
+  // Left to itself, photos only repeat when a single pass would drag.
+  const wanted = opts.seconds || (guess <= SLOW ? guess : 0.2);
+  const loops = Math.max(1, Math.min(max, Math.round(guess / wanted)));
   return { loops, max, seconds: at(loops), at };
 }
 
 /**
  * @param opts.groups [{ label, n, effect, aspects }] photos per month, in the order given
  * @param opts.months whether the month is written beside the photos
+ * @param opts.seconds wanted per photo, 0 to decide by itself
  * @param opts.bpm tempo of the song the video will be used with, 0 for none
  */
 export function buildFilm(opts) {

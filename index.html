@@ -44,14 +44,15 @@
 
     <div class="panel" id="panel-ritmo" role="tabpanel" aria-labelledby="tab-ritmo" hidden>
       <div class="row lengths">
-        <button type="button" data-length="15">15 s <small>~50 fotos</small></button>
-        <button type="button" data-length="30">30 s <small>~100 fotos</small></button>
-        <button type="button" data-length="60">60 s <small>~200 fotos</small></button>
+        <button type="button" data-length="15">15 s <small></small></button>
+        <button type="button" data-length="30">30 s <small></small></button>
+        <button type="button" data-length="45">45 s <small></small></button>
+        <button type="button" data-length="60">60 s <small></small></button>
       </div>
       <div class="row">
-        <button type="button" id="slower" aria-label="más lento">−</button>
+        <button type="button" id="slower">− lento</button>
         <output id="speed" aria-live="polite"></output>
-        <button type="button" id="faster" aria-label="más rápido">+</button>
+        <button type="button" id="faster">rápido +</button>
         <button type="button" id="beat">beat</button>
       </div>
     </div>
@@ -97,9 +98,9 @@
   </header>
   <p class="count"><output id="count">0</output><span id="goal"></span></p>
   <div class="row lengths" id="goals">
-    <button type="button" data-length="15">50 <small>15 s</small></button>
-    <button type="button" data-length="30">100 <small>30 s</small></button>
-    <button type="button" data-length="60">200 <small>60 s</small></button>
+    <button type="button" data-length="15">50 <small>~25 s</small></button>
+    <button type="button" data-length="30">100 <small>~35 s</small></button>
+    <button type="button" data-length="60">200 <small>~60 s</small></button>
   </div>
   <div id="year" class="year"></div>
   <p id="hint" role="status"></p>

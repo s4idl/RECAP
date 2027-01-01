@@ -29,7 +29,7 @@ Exportar necesita `https` (o `localhost`), por WebCodecs.
 | `js/export.js` | dibuja cuadro por cuadro y codifica el MP4 |
 | `js/app.js` | la interfaz |
 
-La duración es fija (15, 30 o 60 s) y el año pasa **una sola vez, de enero a diciembre**. Cada mes es
+La duración se adapta a las fotos, de 5 en 5 s, para que ninguna pase muy rápido ni se repita (o se fija en 15, 30, 45 o 60 s) y el año pasa **una sola vez, de enero a diciembre**. Cada mes es
 un capítulo: tarjeta, ráfaga y una escena de `SPECIALS` (`js/film.js`). Con pocas fotos se repiten
 dentro de su mes. El efecto se puede elegir por mes; en automático se evitan los que recortarían de más. Las que no tienen fecha van al final.
 
