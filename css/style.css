@@ -272,6 +272,8 @@ dialog#tempo { height: fit-content; padding: 14px 16px 18px; text-align: center;
 #picker-close { background: none; color: inherit; padding: 0 4px; opacity: .72; }
 .count { display: flex; align-items: baseline; gap: 10px; line-height: .8; padding: 6px 0 8px; }
 .count output { font-size: clamp(84px, 31vw, 136px); letter-spacing: -.05em; margin-left: -.03em; }
+.count output { flex: none; }
+.count output.long { font-size: clamp(64px, 23vw, 104px); }
 .count span { font-size: 18px; line-height: 1.15; white-space: pre; margin-left: .3em; }
 #picker .row { padding: 0; }
 .year { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 4px; }

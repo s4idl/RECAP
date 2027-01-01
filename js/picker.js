@@ -51,8 +51,9 @@ export function setupPicker({ photos, length, setLength, lengthFor, drawThumb, o
   function render() {
     const all = [...photos(), ...incoming];
     $('count').textContent = all.length;
+    $('count').classList.toggle('long', all.length > 99);
     const seconds = lengthFor(all.length);
-    $('goal').textContent = seconds > length() ? `fotos\ntu video crece a ${seconds} s`
+    $('goal').textContent = seconds > length() ? `fotos\nvideo: ${seconds} s`
       : `de ${GOAL[length()]} fotos\nunas ${perMonth(length())} por mes`;
     for (const b of $('goals').children) b.setAttribute('aria-pressed', +b.dataset.length === length());
     const empty = [];
