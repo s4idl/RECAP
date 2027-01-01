@@ -2,6 +2,7 @@
 // Opens by itself after adding photos; "listo" is always one tap away.
 
 import { byMonth, decode, setMonth } from './photos.js';
+import { original } from './store.js';
 import { H, MONTHS, SHAPES, W, region } from './film.js';
 
 const $ = (id) => document.getElementById(id);
@@ -86,7 +87,7 @@ export function setupEditor({ photos, layout, drawThumb, onChange, onMove, onClo
     sharp = null;
     render();
     strip.get(p).scrollIntoView({ block: 'nearest', inline: 'center' });
-    decode(p.file, (w, h) => 1800 / Math.max(w, h)).then(({ image }) => {
+    original(p).then((file) => decode(file, (w, h) => 1800 / Math.max(w, h))).then(({ image }) => {
       if (photo !== p || sharp) return image.close();
       sharp = image;
       draw();

@@ -339,7 +339,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) keepP
 
 async function restore() {
   let last = null;
-  try { last = await recall(); } catch { /* no storage here */ }
+  try {
+    last = await recall().catch(() => recall()); // the first try after waking up may fail
+  } catch {
+    // Left as it is, never overwritten just because it could not be read now.
+    if ('indexedDB' in window) note('no pude leer lo guardado. recarga la página');
+    return;
+  }
   loaded = true;
   if (!last?.photos.length) return;
   ({ photos, sorted } = last);
@@ -372,6 +378,7 @@ async function addFiles(list, month = -1) {
   let bad = 0;
   unkept = false;
   await keepPending();
+  loaded = true;
   document.body.classList.add('busy');
   picker.show();
   picker.reading(added, 0, files.length);
@@ -397,6 +404,7 @@ async function addFiles(list, month = -1) {
     refresh();
   }
   picker.done(bad);
+  if (added.length && !unkept) picker.say(`guardadas en este celular. ${$('hint').textContent}`);
   if (unkept) picker.say('no se pudieron guardar en tu celular. no cierres esta página');
 }
 

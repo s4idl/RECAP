@@ -4,6 +4,7 @@
 import { Muxer, ArrayBufferTarget } from '../vendor/mp4-muxer.mjs';
 import { W, H, FPS, frameAt, paintFrame, scaleFor } from './film.js';
 import { decode } from './photos.js';
+import { original } from './store.js';
 
 // Generous on purpose: Instagram compresses again, so it should start from a
 // clean picture.
@@ -54,7 +55,7 @@ function photoCache(photos) {
         entry = null;
       }
       if (!entry) {
-        entry = { scale, ready: decode(p.file, () => scale).then((d) => d.image) };
+        entry = { scale, ready: original(p).then((file) => decode(file, () => scale)).then((d) => d.image) };
         entry.ready.catch(() => {}); // surfaced by whoever awaits it
       }
       cache.set(id, entry);
